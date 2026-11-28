@@ -48,7 +48,7 @@ export function secondLookPrompt(input: SecondLookInput): string {
   return [
     "This is a frame from a grocery store's shelf camera. Each shelf holds a row of facings, and each facing holds units of one item standing on the shelf above its white price label.",
     `The facing outlined in yellow should hold ${input.item} (${input.category}). Look only inside the yellow outline and count the units you can see there.`,
-    "Is that facing out of stock (no units at all), low on stock (only a few units, under a quarter of the space) or in stock?",
+    "Is that facing out of stock, low on stock or in stock? Out of stock means the outlined facing is completely empty. Even one unit left standing there makes it low on stock, as does anything under a quarter of the space. More than that is in stock.",
     'Think briefly, then answer with one line of JSON and nothing after it, like {"status": "low_stock", "confidence": 0.8, "reason": "Two units left at the front of the shelf."}. status is out_of_stock, low_stock or in_stock.',
   ].join("\n");
 }
