@@ -2,8 +2,8 @@ import { deflateSync } from "node:zlib";
 import { FRAME_H, FRAME_W, type FrameRect } from "../src/shelfFrame.ts";
 
 /**
- * Draws a frame's rectangles into a PNG without a browser, so the live check and the tests send Cosmos
- * the same picture the page draws on its canvas.
+ * Draws a frame's rectangles into a PNG without a browser, so the live check and the tests send the
+ * vision model the same picture the page draws on its canvas.
  */
 
 const CRC = new Uint32Array(256).map((_, n) => {

@@ -47,8 +47,8 @@ jobs:
           NVIDIA_SAFETY_MODEL: ${{ vars.NVIDIA_SAFETY_MODEL }}
         run: npm run eval:assistant -w web
 
-  # Draws the shelf-camera frame of each availability disagreement on the golden day and asks NVIDIA Cosmos
-  # Reason, through the site's own server code, whether the facing is out of stock, low or in stock, then
+  # Draws the shelf-camera frame of each availability disagreement on the golden day and asks NVIDIA's vision
+  # model, through the site's own server code, whether the facing is out of stock, low or in stock, then
   # checks the verdict against the simulator's shelf. Ten model calls.
   second-look:
     runs-on: ubuntu-latest

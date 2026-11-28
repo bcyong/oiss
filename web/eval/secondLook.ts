@@ -1,6 +1,6 @@
 /**
  * Takes a second look at each availability disagreement on the golden day: draws the shelf-camera frame
- * the page draws, sends it through the same server code the site runs to NVIDIA Cosmos Reason, and checks
+ * the page draws, sends it through the same server code the site runs to NVIDIA's vision model, and checks
  * the verdict against what the simulator really had on the shelf.
  *
  *   NVIDIA_API_KEY=... npm run eval:second-look -w web
@@ -24,7 +24,7 @@ if (!key) {
   process.exit(0);
 }
 
-// Which Cosmos models NVIDIA hosts right now, so a run shows what to set NVIDIA_VISION_MODEL to if the default goes.
+// Which vision models NVIDIA hosts right now, Cosmos included, so a run shows what NVIDIA_VISION_MODEL could name.
 const listed = await fetch("https://integrate.api.nvidia.com/v1/models", { headers: { authorization: `Bearer ${key}` } })
   .then((r) => r.json() as Promise<{ data?: { id: string }[] }>)
   .then((b) => (b.data ?? []).map((m) => m.id).filter((id) => /cosmos|omni|vl\b|vision/i.test(id)))

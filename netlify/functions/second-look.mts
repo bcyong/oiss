@@ -1,6 +1,6 @@
 import { handleSecondLook } from "../../web/src/assistant/secondLookProxy.ts";
 
-// The second look's model proxy, for the vendor disagreements: NVIDIA Cosmos Reason reads a shelf-camera
+// The second look's model proxy, for the vendor disagreements: NVIDIA Nemotron 3 Nano Omni reads a shelf-camera
 // frame of the facing and says whether it is out of stock, low or in stock. Same key as the assistant
 // (NVIDIA_API_KEY). NVIDIA_VISION_MODEL names another vision model; "off" turns the second look off.
 // See docs/deploy-netlify.md.

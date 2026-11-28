@@ -1,14 +1,15 @@
 import { rateLimited } from "./proxy.ts";
-export { COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL } from "./secondLookShared.ts";
-import { COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_LIMITS, SECOND_LOOK_STATUSES, type SecondLookInput, type SecondLookReply, type SecondLookStatus } from "./secondLookShared.ts";
+export { COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL } from "./secondLookShared.ts";
+import { SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL, SECOND_LOOK_LIMITS, SECOND_LOOK_STATUSES, type SecondLookInput, type SecondLookReply, type SecondLookStatus } from "./secondLookShared.ts";
 
 /**
- * The server side of the second look: a thin proxy to NVIDIA Cosmos Reason 2, a vision language model
+ * The server side of the second look: a thin proxy to NVIDIA Nemotron 3 Nano Omni, a vision language model
  * hosted by NVIDIA, that keeps the API key on the server. The page sends a shelf-camera frame and the name
  * of the item the planogram puts on the facing. This function writes the prompt itself and takes back only
  * an availability status, a confidence and a short reason, so the key can be used for this one question.
- * If the key can't reach the Cosmos model, or it gives no verdict, NVIDIA Nemotron 3 Nano Omni, which also
- * reads pictures, is tried once, and the reply names the model that answered.
+ * NVIDIA_VISION_MODEL can name another vision model, such as NVIDIA Cosmos Reason once NVIDIA serves it to
+ * the key; if that model is gone or gives no verdict, Nemotron 3 Nano Omni is tried once, and the reply
+ * names the model that answered.
  */
 
 export interface SecondLookEnv {
@@ -20,8 +21,8 @@ export interface SecondLookEnv {
 }
 
 export const SECOND_LOOK_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
-/** Netlify ends a synchronous function after 60 seconds: Cosmos gets 35, a fallback what is left. */
-const COSMOS_TIMEOUT_MS = 35_000;
+/** Netlify ends a synchronous function after 60 seconds: the first model gets 35, a fallback what is left. */
+const FIRST_TIMEOUT_MS = 35_000;
 const FALLBACK_TIMEOUT_MS = 20_000;
 
 const DATA_URL = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
@@ -164,8 +165,8 @@ export async function handleSecondLook(request: Request, env: SecondLookEnv): Pr
   const input = validateSecondLook(body);
   if (typeof input === "string") return fail(400, "bad_request", input);
 
-  const model = env.model || COSMOS_MODEL;
-  const first = await callModel(input, model, env, COSMOS_TIMEOUT_MS);
+  const model = env.model || SECOND_LOOK_MODEL;
+  const first = await callModel(input, model, env, FIRST_TIMEOUT_MS);
   if (first.ok) return json(200, { model, ...first.verdict } satisfies SecondLookReply);
   // Try the other vision model once when this one is gone, refuses the picture or gives no verdict, but
   // not when NVIDIA is busy, turned the key down or ran out of time.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runDay } from "@oiss/sim";
-import { handleSecondLook, COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_URL, parseVerdict, validateSecondLook } from "../src/assistant/secondLookProxy.ts";
+import { handleSecondLook, COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL, reasons, SECOND_LOOK_URL, parseVerdict, validateSecondLook } from "../src/assistant/secondLookProxy.ts";
 import type { SecondLookReply } from "../src/assistant/secondLookShared.ts";
 import { runTool } from "../src/assistant/tools.ts";
 import { disagreementsUpTo, groupDisagreements, indexDay, secondLookAt, secondLookReason, secondsOf } from "../src/day.ts";
@@ -85,7 +85,7 @@ test("a verdict is read from the last JSON the model sends, after any reasoning"
   assert.equal(parseVerdict(`{"status": "in_stock", "confidence": 3}`)!.confidence, 1);
 });
 
-test("the second look asks Cosmos with the server's own prompt and the picture, and never passes NVIDIA's errors on", async () => {
+test("the second look asks Nemotron 3 Nano Omni with the server's own prompt and the picture, and never passes NVIDIA's errors on", async () => {
   const calls: { url: string; body: Record<string, any> }[] = [];
   const fetchOk: typeof fetch = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(String(init!.body)) });
@@ -93,15 +93,18 @@ test("the second look asks Cosmos with the server's own prompt and the picture, 
   };
   const res = await handleSecondLook(post({ image, item: "Demo Market Almond Milk", category: "Milk" }), { key: "k", fetch: fetchOk });
   assert.equal(res.status, 200);
-  assert.deepEqual((await res.json()) as SecondLookReply, { model: COSMOS_MODEL, status: "low_stock", confidence: 0.8, reason: "Two units left." });
+  assert.deepEqual((await res.json()) as SecondLookReply, { model: SECOND_LOOK_MODEL, status: "low_stock", confidence: 0.8, reason: "Two units left." });
   assert.equal(calls[0]!.url, SECOND_LOOK_URL);
   const content = calls[0]!.body.messages[0].content;
   assert.match(content[0].text, /Demo Market Almond Milk \(Milk\)/);
   assert.match(content[0].text, /outlined in yellow/);
   assert.deepEqual(content[1], { type: "image_url", image_url: { url: image } });
-  assert.equal(calls[0]!.body.model, COSMOS_MODEL);
+  assert.equal(calls[0]!.body.model, SECOND_LOOK_MODEL);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]!.body.chat_template_kwargs, { enable_thinking: false }, "Omni answers straight away");
+  assert.ok(reasons(COSMOS_MODEL) && !reasons(SECOND_LOOK_MODEL));
 
-  // Gone or refusing the picture: Nemotron Nano Omni is tried once.
+  // A Cosmos model named by NVIDIA_VISION_MODEL that is gone or refuses the picture: Nemotron 3 Nano Omni is tried once.
   const tried: string[] = [];
   const fetchGone: typeof fetch = async (_url, init) => {
     const model = JSON.parse(String(init!.body)).model;
@@ -111,7 +114,7 @@ test("the second look asks Cosmos with the server's own prompt and the picture, 
   const warn = console.warn;
   console.warn = () => {};
   try {
-    const r2 = await handleSecondLook(post({ image, item: "Cola 12 Pack", category: "Soda" }), { key: "k", fetch: fetchGone });
+    const r2 = await handleSecondLook(post({ image, item: "Cola 12 Pack", category: "Soda" }), { key: "k", model: COSMOS_MODEL, fetch: fetchGone });
     assert.equal(((await r2.json()) as SecondLookReply).model, SECOND_LOOK_FALLBACK_MODEL);
     assert.deepEqual(tried, [COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL]);
 
@@ -121,7 +124,7 @@ test("the second look asks Cosmos with the server's own prompt and the picture, 
       tried.push(JSON.parse(String(init!.body)).model);
       return new Response("secret upstream detail", { status: 429 });
     };
-    const r3 = await handleSecondLook(post({ image, item: "Cola 12 Pack", category: "Soda" }), { key: "k", fetch: busy });
+    const r3 = await handleSecondLook(post({ image, item: "Cola 12 Pack", category: "Soda" }), { key: "k", model: COSMOS_MODEL, fetch: busy });
     assert.equal(r3.status, 429);
     assert.doesNotMatch(await r3.text(), /secret/);
     assert.deepEqual(tried, [COSMOS_MODEL]);
