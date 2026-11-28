@@ -6,8 +6,8 @@ import { shelfPicture } from "./shelfPicture.ts";
 
 /**
  * The second look at a vendor disagreement. When the shelf-scanning robot and a shelf camera disagree about
- * whether a facing has stock, the store takes a fresh frame from that shelf camera and asks NVIDIA Cosmos
- * Reason what it shows. The answer goes back into the day as two ordinary OISS records from a third
+ * whether a facing has stock, the store takes a fresh frame from that shelf camera and asks an NVIDIA vision
+ * model what it shows: Cosmos Reason 2, or Nemotron 3 Nano Omni where the site's key can't reach Cosmos. The answer goes back into the day as two ordinary OISS records from a third
  * source: an Evidence record for the frame and a ShelfObservation with the verdict, which cites it. Any
  * OISS consumer, the store insights agent included, reads them like any other source.
  */

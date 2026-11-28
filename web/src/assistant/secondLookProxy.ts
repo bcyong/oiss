@@ -1,12 +1,14 @@
 import { rateLimited } from "./proxy.ts";
-import { SECOND_LOOK_LIMITS, SECOND_LOOK_STATUSES, type SecondLookInput, type SecondLookReply, type SecondLookStatus } from "./secondLookShared.ts";
+export { COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL } from "./secondLookShared.ts";
+import { COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_LIMITS, SECOND_LOOK_STATUSES, type SecondLookInput, type SecondLookReply, type SecondLookStatus } from "./secondLookShared.ts";
 
 /**
  * The server side of the second look: a thin proxy to NVIDIA Cosmos Reason 2, a vision language model
  * hosted by NVIDIA, that keeps the API key on the server. The page sends a shelf-camera frame and the name
  * of the item the planogram puts on the facing. This function writes the prompt itself and takes back only
  * an availability status, a confidence and a short reason, so the key can be used for this one question.
- * If NVIDIA no longer serves the Cosmos model, Nemotron Nano Omni, which also reads pictures, is tried once.
+ * If the key can't reach the Cosmos model, or it gives no verdict, NVIDIA Nemotron 3 Nano Omni, which also
+ * reads pictures, is tried once, and the reply names the model that answered.
  */
 
 export interface SecondLookEnv {
@@ -18,9 +20,6 @@ export interface SecondLookEnv {
 }
 
 export const SECOND_LOOK_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
-/** The Cosmos Reason model NVIDIA hosts. Cosmos3 Nano Reasoner, newer, is offered only to run yourself so far. */
-export const COSMOS_MODEL = "nvidia/cosmos-reason2-8b";
-export const SECOND_LOOK_FALLBACK_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
 /** Netlify ends a synchronous function after 60 seconds: Cosmos gets 35, a fallback what is left. */
 const COSMOS_TIMEOUT_MS = 35_000;
 const FALLBACK_TIMEOUT_MS = 20_000;
@@ -54,6 +53,9 @@ export function secondLookPrompt(input: SecondLookInput): string {
   ].join("\n");
 }
 
+/** A Cosmos Reason model thinks before it answers; any other model is asked to answer straight away. */
+export const reasons = (model: string) => /cosmos/i.test(model);
+
 export function secondLookRequest(input: SecondLookInput, model: string): Record<string, unknown> {
   return {
     model,
@@ -66,10 +68,10 @@ export function secondLookRequest(input: SecondLookInput, model: string): Record
         ],
       },
     ],
-    max_tokens: 2048,
     temperature: 0.2,
     top_p: 0.9,
     stream: false,
+    ...(reasons(model) ? { max_tokens: 2048 } : { max_tokens: 400, chat_template_kwargs: { enable_thinking: false } }),
   };
 }
 

@@ -11,6 +11,7 @@ on:
     paths:
       - "web/src/assistant/**"
       - "web/src/shelfFrame.ts"
+      - "web/src/secondLook.ts"
       - "web/eval/**"
       - "netlify/functions/**"
       - "sim/src/**"

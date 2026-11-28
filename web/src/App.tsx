@@ -15,6 +15,7 @@ import { Tour, tourSeen } from "./Tour.tsx";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
 import { approveTask, type Approval } from "./approve.ts";
 import type { Proposal } from "./assistant/tools.ts";
+import { visionModelName } from "./assistant/secondLookShared.ts";
 import { takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
 
 const SPEEDS = [
@@ -77,7 +78,8 @@ const capital = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 function secondLookText(day: IndexedDay, d: Disagreement, r: OissRecord<ShelfObservationData>): string {
   const said = r.data.status ? STATUS_LABEL[r.data.status].toLowerCase() : "no status";
   const agrees = r.data.status === d.robot.data.status ? "the robot" : r.data.status === d.other.data.status ? observer(d.other) : null;
-  return `Second look at ${clockOf(day, r.time)}: ${said}${agrees ? `, as ${agrees} says` : ", unlike either"}`;
+  const by = visionModelName(r.data.provenance.model?.name).replace(/^NVIDIA /, "");
+  return `Second look by ${by} at ${clockOf(day, r.time)}: ${said}${agrees ? `, as ${agrees} says` : ", unlike either"}`;
 }
 
 /** Whether the robot's latest read of the facing by t is still the one that disagrees. */
@@ -410,7 +412,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     if (panel && panel !== "detail") setBack(panel);
     setPanel("detail");
   };
-  /** Takes a fresh frame of a facing two sources disagree about and asks NVIDIA Cosmos what it shows. */
+  /** Takes a fresh frame of a facing two sources disagree about and asks an NVIDIA vision model what it shows. */
   const secondLook = async (d: Disagreement, key: string) => {
     if (looking && !looking.error) return;
     setLooking({ key });
@@ -680,10 +682,10 @@ export function App({ start }: { start?: AppStart } = {}) {
                         </span>
                       );
                     if (!stillDisagrees(day, g.latest, t)) return null;
-                    if (looking?.key === key && !looking.error) return <span className="second-look muted">Taking a fresh frame and asking NVIDIA Cosmos what it shows…</span>;
+                    if (looking?.key === key && !looking.error) return <span className="second-look muted">Taking a fresh frame and asking an NVIDIA vision model what it shows…</span>;
                     return (
                       <span className="second-look">
-                        <button type="button" className="link" disabled={!!looking && !looking.error} onClick={() => void secondLook(g.latest, key)} title="A fresh frame from the shelf camera, read by NVIDIA Cosmos">
+                        <button type="button" className="link" disabled={!!looking && !looking.error} onClick={() => void secondLook(g.latest, key)} title="A fresh frame from the shelf camera, read by an NVIDIA vision model">
                           Take a second look
                         </button>
                         {looking?.key === key && looking.error ? <span className="muted"> {looking.error}</span> : null}
@@ -1203,7 +1205,7 @@ export function App({ start }: { start?: AppStart } = {}) {
                 {panel === "disagreements" && (
                   <>
                 <p className="note top">
-                  Where two systems watching the same shelf don't agree, someone should look. Each robot pass is checked against what the shelf cameras and the shelf labels last reported for that facing. OISS makes this a simple comparison, because every vendor reports the same facing ids in the same format. Where two disagree about stock, open the facing and take a second look: NVIDIA Cosmos reads a fresh frame from the shelf camera, and its answer comes back as a record from a third source.
+                  Where two systems watching the same shelf don't agree, someone should look. Each robot pass is checked against what the shelf cameras and the shelf labels last reported for that facing. OISS makes this a simple comparison, because every vendor reports the same facing ids in the same format. Where two disagree about stock, open the facing and take a second look: an NVIDIA vision model reads a fresh frame from the shelf camera, and its answer comes back as a record from a third source.
                 </p>
                 {disputes.length ? (
                   <ul className="records">

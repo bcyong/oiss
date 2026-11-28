@@ -3,6 +3,18 @@
  * nothing, so the server function's bundle stays free of the page's day index.
  */
 
+/** The Cosmos Reason model NVIDIA hosts. Cosmos3 Nano Reasoner, newer, is offered only to run yourself so far. */
+export const COSMOS_MODEL = "nvidia/cosmos-reason2-8b";
+/** Tried once when the site's key can't reach Cosmos or Cosmos gives no verdict. */
+export const SECOND_LOOK_FALLBACK_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
+
+/** A vision model's name as NVIDIA's catalog shows it, for the page. */
+export function visionModelName(id: string | undefined): string {
+  if (id === COSMOS_MODEL) return "NVIDIA Cosmos Reason 2";
+  if (id === SECOND_LOOK_FALLBACK_MODEL) return "NVIDIA Nemotron 3 Nano Omni";
+  return id ?? "a vision model";
+}
+
 export const SECOND_LOOK_STATUSES = ["out_of_stock", "low_stock", "in_stock"] as const;
 export type SecondLookStatus = (typeof SECOND_LOOK_STATUSES)[number];
 
