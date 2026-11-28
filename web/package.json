@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc -p .",
-    "eval:assistant": "node eval/run.ts"
+    "eval:assistant": "node eval/run.ts",
+    "eval:second-look": "node eval/secondLook.ts"
   },
   "dependencies": {
     "@oiss/adapters": "0.1.0",
