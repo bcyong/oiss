@@ -15,7 +15,7 @@ import { handleSecondLook } from "../src/assistant/secondLookProxy.ts";
 import type { SecondLookReply } from "../src/assistant/secondLookShared.ts";
 import { clock, disagreementsUpTo, groupDisagreements, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
-import { frameRects, frameTruth, statusFromUnits } from "../src/shelfFrame.ts";
+import { frameRects, frameStatus, frameTruth } from "../src/shelfFrame.ts";
 import { framePng, pngDataUrl } from "./png.ts";
 
 const key = process.env.NVIDIA_API_KEY;
@@ -23,6 +23,13 @@ if (!key) {
   console.log("::notice::NVIDIA_API_KEY isn't set, so the second look check didn't run.");
   process.exit(0);
 }
+
+// Which Cosmos models NVIDIA hosts right now, so a run shows what to set NVIDIA_VISION_MODEL to if the default goes.
+const listed = await fetch("https://integrate.api.nvidia.com/v1/models", { headers: { authorization: `Bearer ${key}` } })
+  .then((r) => r.json() as Promise<{ data?: { id: string }[] }>)
+  .then((b) => (b.data ?? []).map((m) => m.id).filter((id) => /cosmos|omni|vl\b|vision/i.test(id)))
+  .catch(() => []);
+console.log(`Vision models NVIDIA lists: ${listed.join(", ") || "none found"}`);
 
 const sim = runDay({ seed: 20261117, date: "2026-11-17" });
 const files: DayFiles = { store: sim.records.storeLayout.oissstore, date: "2026-11-17", seed: 20261117, origin: "browser", records: sim.records as unknown as DayFiles["records"], itemMaster: sim.itemMaster };
@@ -37,7 +44,7 @@ for (const g of groups) {
   const t = g.latest.t;
   const truth = frameTruth(sim.ground, v.facing.id, t)!;
   const slot = truth.rows[truth.target.row]![truth.target.col]!;
-  const actual = statusFromUnits(slot.units, slot.capacity);
+  const actual = frameStatus(slot);
   const item = day.items.get(v.facing.gtin)!;
   const image = pngDataUrl(framePng(frameRects(truth)));
   const started = Date.now();

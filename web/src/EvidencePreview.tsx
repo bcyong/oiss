@@ -1,7 +1,8 @@
 import type { ReactElement } from "react";
-import { clockOf, type IndexedDay } from "./day.ts";
+import { clockOf, secondsOf, type IndexedDay } from "./day.ts";
 import { checkoutName, humanize, itemNameAt } from "./describe.ts";
 import type { EvidenceData, OissRecord, ShelfObservationData } from "./oiss.ts";
+import { useShelfPicture } from "./shelfPicture.ts";
 
 /** A small deterministic number from a string, so a placeholder looks the same every time. */
 function hash(s: string): number {
@@ -88,6 +89,9 @@ function ClipPlaceholder({ seed, seconds, self }: { seed: string; seconds: numbe
 
 export function EvidencePreview({ day, evidence, observation, onInspect }: { day: IndexedDay; evidence: OissRecord<EvidenceData>; observation?: OissRecord<ShelfObservationData>; onInspect?: (id: string) => void }) {
   const d = evidence.data;
+  const still = d.mediaType.startsWith("image/");
+  // The store is simulated, so a still is drawn from the simulator's own shelf at the moment it was taken.
+  const picture = useShelfPicture(day.files, still ? d.location.facing : undefined, secondsOf(day, d.window.end));
   const kept = new Date(d.retainUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
   const viewers = d.accessRoles.map(humanize).join(" and ").toLowerCase();
   if (d.mediaType.startsWith("video/")) {
@@ -112,12 +116,12 @@ export function EvidencePreview({ day, evidence, observation, onInspect }: { day
   const fill = observation?.data.fillLevel ?? (observation?.data.status === "out_of_stock" ? 0 : 0.15);
   return (
     <figure className="evidence">
-      <Placeholder seed={evidence.id} fill={fill} status={observation?.data.status ?? "low_stock"} />
+      {picture ? <img className="ev-image" src={picture.url} width={640} height={360} alt={`Synthetic shelf camera frame of ${itemNameAt(day, d.location.facing)}, outlined in yellow`} /> : <Placeholder seed={evidence.id} fill={fill} status={observation?.data.status ?? "low_stock"} />}
       <figcaption>
         <span>
-          {itemNameAt(day, d.location.facing)}. {humanize(d.redaction)}, kept until {kept}, viewable by {viewers}.
+          {itemNameAt(day, d.location.facing)}, outlined in yellow, at {clockOf(day, d.window.end)}. {humanize(d.redaction)}, kept until {kept}, viewable by {viewers}.
         </span>
-        <span className="muted">A drawn placeholder: the synthetic store has no camera frames yet.</span>
+        <span className="muted">{picture === undefined ? "Drawing the frame…" : picture ? "A synthetic frame, drawn from what the simulated store really had on the shelf: the demo store has no cameras." : "A drawn placeholder: the synthetic store has no camera frames."}</span>
         {onInspect && (
           <button type="button" className="link" onClick={() => onInspect(evidence.id)}>
             Inspect Evidence {evidence.id}

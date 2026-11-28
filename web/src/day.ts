@@ -380,6 +380,21 @@ function tasksOn(full: DayFiles["records"], off: Set<string>): OissRecord<TaskDa
 
 export const ROBOT_SOURCE_SUFFIX = ":robot-1";
 export const LABEL_SOURCE_SUFFIX = ":esl";
+/** The store's second look: a vision model reading a shelf-camera frame of a facing two sources disagree about. */
+export const SECOND_LOOK_SOURCE_SUFFIX = ":second-look";
+
+/** The latest second look at a disagreement's facing, taken since the disagreement began and by time t. */
+export function secondLookAt(day: IndexedDay, facing: number, since: number, t: number): OissRecord<ShelfObservationData> | undefined {
+  const v = day.facings[facing];
+  if (!v) return undefined;
+  for (let i = v.obs.length - 1; i >= 0; i--) {
+    const at = v.times[i]!;
+    if (at > t) continue;
+    if (at < since) break;
+    if (v.obs[i]!.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX)) return v.obs[i];
+  }
+  return undefined;
+}
 
 /**
  * At each robot read, compare it with what the shelf camera and the shelf labels last said about the same

@@ -92,6 +92,12 @@ export function shownUnits(units: number, capacity: number): number {
   return Math.max(1, Math.min(SPOTS, Math.round((units / capacity) * SPOTS)));
 }
 
+/** What a facing's frame shows: out of stock only when no unit stands on it, as anyone looking would say. */
+export function frameStatus(slot: FrameSlot): "out_of_stock" | "low_stock" | "in_stock" {
+  if (shownUnits(slot.units, slot.capacity) === 0) return "out_of_stock";
+  return slot.units / slot.capacity < 0.25 ? "low_stock" : "in_stock";
+}
+
 export interface FrameRect {
   x: number;
   y: number;
