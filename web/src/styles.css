@@ -964,6 +964,10 @@ code {
   font-size: 12px;
   color: var(--muted);
 }
+.second-look {
+  display: block;
+  margin-top: 2px;
+}
 .seen {
   display: block;
   font-size: 12px;

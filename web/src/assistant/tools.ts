@@ -1,4 +1,4 @@
-import { disagreementsUpTo, groupDisagreements, incidentsUpTo, lastAtOrBefore, latestObservation, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
+import { disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
 import { assigneeName, checkoutName, INCIDENT_LABEL, INCIDENT_STATUS, money, observer, STATUS_LABEL, TASK_KIND, TASK_OUTCOME, TASK_STATE, zoneName } from "../describe.ts";
 import { OPEN_LANE_WAIT_SECONDS, routeTask } from "@oiss/sim";
 import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskData } from "../oiss.ts";
@@ -653,6 +653,13 @@ function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolRe
         other: { source: sourceKind(d.other), says: saidBy(d, d.other), at: clock(secondsOf(day, d.other.time)), id: d.other.id },
         matchesRegisterPrice: d.kind === "price" ? (matches(d.robot) ? "the robot's read" : matches(d.other) ? `the ${sourceKind(d.other)}` : "neither") : undefined,
         readToCheck: d.kind === "price" ? (matches(d.robot) ? `the ${sourceKind(d.other)}'s, which doesn't match the register price` : matches(d.other) ? "the robot's, which doesn't match the register price" : "both, since neither matches the register price") : undefined,
+        secondLook: (() => {
+          const look = d.kind === "availability" ? secondLookAt(day, d.facing, g.first, t) : undefined;
+          if (!look) return undefined;
+          const says = saidBy(d, look);
+          const agreesWith = look.data.status === d.robot.data.status ? "the shelf-scanning robot" : look.data.status === d.other.data.status ? `the ${sourceKind(d.other)}` : "neither";
+          return { says, at: clock(secondsOf(day, look.time)), id: look.id, model: look.data.provenance.model?.name, confidence: look.data.confidence, reason: secondLookReason(look), agreesWith, frame: look.data.evidence?.[0] };
+        })(),
         since: clock(g.first),
         robotPasses: g.passes,
         status: standing ? "Still disagreeing: the robot hasn't passed the facing again since." : `Settled: the robot's later pass at ${clock(lastRobot!.at)} no longer disagrees.`,
@@ -667,7 +674,7 @@ function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolRe
     answer: groups.length ? `${plural(counts.standing, "facing still has", "facings still have")} ${kind ? `a ${DISAGREEMENT_LABEL[kind]} disagreement` : "a disagreement between two sources"}; ${counts.settled} more settled on the robot's next pass.` : `No ${what} so far today.`,
     counts: { ...counts, byKind, bySources: byPair },
     disagreements: rows.slice(0, n).map((r) => r.row),
-    note: "Each pass of the shelf-scanning robot is checked against the latest report from the shelf cameras and the electronic shelf labels for the same facing; every vendor reports the same facing ids, so the check is a simple comparison. The records don't say which source is right or why two sources disagree, except for a shelf tag price, where matchesRegisterPrice says whose read matches the item master and readToCheck names the read to check. Don't guess beyond that: never say what is likely wrong or what likely needs fixing. Someone should look at a facing that is still disagreeing; routedTo is the team the store routes that kind of shelf work to.",
+    note: "Each pass of the shelf-scanning robot is checked against the latest report from the shelf cameras and the electronic shelf labels for the same facing; every vendor reports the same facing ids, so the check is a simple comparison. The records don't say which source is right or why two sources disagree, except for a shelf tag price, where matchesRegisterPrice says whose read matches the item master and readToCheck names the read to check. Don't guess beyond that: never say what is likely wrong or what likely needs fixing. Someone should look at a facing that is still disagreeing; routedTo is the team the store routes that kind of shelf work to. A row with secondLook had a third source look again: a vision model read a fresh shelf-camera frame of the facing. Say what it found, when, which source it agrees with and the model, and cite its record id; it is one more read, not proof, so a person should still confirm before acting.",
   };
 }
 

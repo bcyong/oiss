@@ -2,7 +2,7 @@ import { rateLimited } from "./proxy.ts";
 import { SECOND_LOOK_LIMITS, SECOND_LOOK_STATUSES, type SecondLookInput, type SecondLookReply, type SecondLookStatus } from "./secondLookShared.ts";
 
 /**
- * The server side of the second look: a thin proxy to NVIDIA Cosmos Reason, a vision language model
+ * The server side of the second look: a thin proxy to NVIDIA Cosmos Reason 2, a vision language model
  * hosted by NVIDIA, that keeps the API key on the server. The page sends a shelf-camera frame and the name
  * of the item the planogram puts on the facing. This function writes the prompt itself and takes back only
  * an availability status, a confidence and a short reason, so the key can be used for this one question.
@@ -18,7 +18,8 @@ export interface SecondLookEnv {
 }
 
 export const SECOND_LOOK_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
-export const COSMOS_MODEL = "nvidia/cosmos3-nano-reasoner";
+/** The Cosmos Reason model NVIDIA hosts. Cosmos3 Nano Reasoner, newer, is offered only to run yourself so far. */
+export const COSMOS_MODEL = "nvidia/cosmos-reason2-8b";
 export const SECOND_LOOK_FALLBACK_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
 /** Netlify ends a synchronous function after 60 seconds: Cosmos gets 35, a fallback what is left. */
 const COSMOS_TIMEOUT_MS = 35_000;
@@ -103,10 +104,13 @@ export function parseVerdict(text: string): Omit<SecondLookReply, "model"> | nul
     const c = typeof v.confidence === "number" ? v.confidence : Number(v.confidence);
     return { status: status as SecondLookStatus, confidence: Number.isFinite(c) ? Math.round(Math.max(0, Math.min(1, c)) * 100) / 100 : 0.7, reason: cleanReason(v.reason) || "No reason given." };
   }
+  // Without JSON, take a status named in words only when the answer names just one ("not in stock" names two).
   const words = /\b(out[ _-]of[ _-]stock|low[ _-]on[ _-]stock|low[ _-]stock|in[ _-]stock)\b/gi;
-  const named = [...answer.matchAll(words)].pop()?.[1]?.toLowerCase();
-  if (!named) return null;
-  const status: SecondLookStatus = named.startsWith("out") ? "out_of_stock" : named.startsWith("low") ? "low_stock" : "in_stock";
+  const named = new Set([...answer.matchAll(words)].map((m) => m[1]!.toLowerCase().charAt(0)));
+  if (/\bnot (in|out|low)\b/i.test(answer)) named.add("x");
+  if (named.size !== 1) return null;
+  const first = [...named][0];
+  const status: SecondLookStatus = first === "o" ? "out_of_stock" : first === "l" ? "low_stock" : "in_stock";
   return { status, confidence: 0.6, reason: "The model named a status but gave no reason." };
 }
 

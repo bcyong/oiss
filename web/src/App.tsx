@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyTheme, storedTheme, type Theme } from "./theme.ts";
 import type { FaultKind, Injection } from "@oiss/sim";
-import { arrivedCount, clock, clockOf, disagreementsUpTo, faultSeen, groupDisagreements, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
+import { arrivedCount, clock, clockOf, disagreementsUpTo, secondLookAt, faultSeen, groupDisagreements, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
 import { assigneeName, checkoutName, duration, TASK_KIND, TASK_OUTCOME, TASK_STATE, observer, elapsed, flagDetail, flagName, humanize, itemNameAt, money, pct, STATUS_LABEL, summarize, timeOf, typeName, zoneName } from "./describe.ts";
 import { FloorPlan, type CheckoutIncidents, type Selection } from "./FloorPlan.tsx";
 import { Inspector } from "./Inspector.tsx";
@@ -15,6 +15,7 @@ import { Tour, tourSeen } from "./Tour.tsx";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
 import { approveTask, type Approval } from "./approve.ts";
 import type { Proposal } from "./assistant/tools.ts";
+import { takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
 
 const SPEEDS = [
   { label: "Real time", value: 1 },
@@ -71,6 +72,23 @@ function disagreementText(day: IndexedDay, d: Disagreement): string {
 }
 
 const capital = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/** What a second look found, and which of the two sources it agrees with. */
+function secondLookText(day: IndexedDay, d: Disagreement, r: OissRecord<ShelfObservationData>): string {
+  const said = r.data.status ? STATUS_LABEL[r.data.status].toLowerCase() : "no status";
+  const agrees = r.data.status === d.robot.data.status ? "the robot" : r.data.status === d.other.data.status ? observer(d.other) : null;
+  return `Second look at ${clockOf(day, r.time)}: ${said}${agrees ? `, as ${agrees} says` : ", unlike either"}`;
+}
+
+/** Whether the robot's latest read of the facing by t is still the one that disagrees. */
+function stillDisagrees(day: IndexedDay, d: Disagreement, t: number): boolean {
+  const v = day.facings[d.facing]!;
+  for (let i = v.obs.length - 1; i >= 0; i--) {
+    if (v.times[i]! > t) continue;
+    if (v.obs[i]!.source.endsWith(ROBOT_SOURCE_SUFFIX)) return v.obs[i]!.id === d.robot.id;
+  }
+  return false;
+}
 
 /** Where a task stands, such as "Assigned to the Dairy team" or "Verified by a later shelf scan". */
 function taskStateText(r: OissRecord<TaskData>): string {
@@ -129,7 +147,14 @@ export function App({ start }: { start?: AppStart } = {}) {
   const [base, setDay] = useState<IndexedDay | null>(start?.day ?? null);
   /** Source systems the visitor switched off. The demo shows only what the feeds that are on report. */
   const [off, setOff] = useState<Set<string>>(() => new Set(start?.off ?? []));
-  const day = useMemo(() => (base && off.size ? indexDay(base.files, off) : base), [base, off]);
+  /** Second looks the visitor asked for: records from a third source, added to the day they were taken on. */
+  const [looks, setLooks] = useState<SecondLook[]>([]);
+  const [looking, setLooking] = useState<{ key: string; error?: string } | null>(null);
+  const day = useMemo(() => {
+    if (!base) return base;
+    const files = withSecondLooks(base.files, looks);
+    return files === base.files && !off.size ? base : indexDay(files, off);
+  }, [base, off, looks]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [replaying, setReplaying] = useState(false);
@@ -385,6 +410,20 @@ export function App({ start }: { start?: AppStart } = {}) {
     if (panel && panel !== "detail") setBack(panel);
     setPanel("detail");
   };
+  /** Takes a fresh frame of a facing two sources disagree about and asks NVIDIA Cosmos what it shows. */
+  const secondLook = async (d: Disagreement, key: string) => {
+    if (looking && !looking.error) return;
+    setLooking({ key });
+    try {
+      const seq = looks.filter((l) => l.day === secondLookDay(day.files)).length + 1;
+      const look = await takeSecondLook(day, d, t, seq);
+      setLooks((ls) => [...ls, look]);
+      setPinned(look.observation.id);
+      setLooking(null);
+    } catch (err) {
+      setLooking({ key, error: err instanceof Error ? err.message : String(err) });
+    }
+  };
   const nowT = Math.min(Math.max(nowClock ?? t, day.open), day.close);
   const seek = (x: number) => {
     setT(live ? Math.min(x, nowT) : x);
@@ -621,6 +660,36 @@ export function App({ start }: { start?: AppStart } = {}) {
                     {disagreementText(day, g.latest)}
                   </a>
                   , since {clock(g.first)}
+                  {(() => {
+                    if (g.latest.kind !== "availability") return null;
+                    const look = secondLookAt(day, g.latest.facing, g.first, t);
+                    const key = `${g.latest.facing}|${g.first}`;
+                    if (look)
+                      return (
+                        <span className="second-look">
+                          <a
+                            href={`#${look.id}`}
+                            className="link"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              inspect(look.id);
+                            }}
+                          >
+                            {secondLookText(day, g.latest, look)}
+                          </a>
+                        </span>
+                      );
+                    if (!stillDisagrees(day, g.latest, t)) return null;
+                    if (looking?.key === key && !looking.error) return <span className="second-look muted">Taking a fresh frame and asking NVIDIA Cosmos what it shows…</span>;
+                    return (
+                      <span className="second-look">
+                        <button type="button" className="link" disabled={!!looking && !looking.error} onClick={() => void secondLook(g.latest, key)} title="A fresh frame from the shelf camera, read by NVIDIA Cosmos">
+                          Take a second look
+                        </button>
+                        {looking?.key === key && looking.error ? <span className="muted"> {looking.error}</span> : null}
+                      </span>
+                    );
+                  })()}
                 </dd>
               ))}
             </>
@@ -1134,7 +1203,7 @@ export function App({ start }: { start?: AppStart } = {}) {
                 {panel === "disagreements" && (
                   <>
                 <p className="note top">
-                  Where two systems watching the same shelf don't agree, someone should look. Each robot pass is checked against what the shelf cameras and the shelf labels last reported for that facing. OISS makes this a simple comparison, because every vendor reports the same facing ids in the same format.
+                  Where two systems watching the same shelf don't agree, someone should look. Each robot pass is checked against what the shelf cameras and the shelf labels last reported for that facing. OISS makes this a simple comparison, because every vendor reports the same facing ids in the same format. Where two disagree about stock, open the facing and take a second look: NVIDIA Cosmos reads a fresh frame from the shelf camera, and its answer comes back as a record from a third source.
                 </p>
                 {disputes.length ? (
                   <ul className="records">
@@ -1151,7 +1220,13 @@ export function App({ start }: { start?: AppStart } = {}) {
                           <span className="time">{clock(g.latest.t)}</span>
                           <span>
                             <span className="type">{DISAGREEMENT_KIND[g.latest.kind]}</span> {itemNameAt(day, day.facings[g.latest.facing]!.facing.id)}: {disagreementText(day, g.latest)}
-                            <span className="seen">{g.passes === 1 ? `First seen at ${clock(g.first)}` : `Since ${clock(g.first)}, on ${g.passes} robot passes`}</span>
+                            <span className="seen">
+                              {g.passes === 1 ? `First seen at ${clock(g.first)}` : `Since ${clock(g.first)}, on ${g.passes} robot passes`}
+                              {(() => {
+                                const look = g.latest.kind === "availability" ? secondLookAt(day, g.latest.facing, g.first, t) : undefined;
+                                return look ? `. ${secondLookText(day, g.latest, look)}` : "";
+                              })()}
+                            </span>
                           </span>
                         </button>
                       </li>

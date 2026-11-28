@@ -1,5 +1,5 @@
 import type { SecondLookReply } from "./assistant/secondLookShared.ts";
-import { SECOND_LOOK_SOURCE_SUFFIX, type Disagreement, type IndexedDay } from "./day.ts";
+import { SECOND_LOOK_EXTENSION, type Disagreement, type IndexedDay } from "./day.ts";
 import type { DayFiles } from "./load.ts";
 import type { EvidenceData, OissRecord, ShelfObservationData } from "./oiss.ts";
 import { shelfPicture } from "./shelfPicture.ts";
@@ -12,9 +12,6 @@ import { shelfPicture } from "./shelfPicture.ts";
  * OISS consumer, the store insights agent included, reads them like any other source.
  */
 
-/** The retailer's own namespace, for what OISS doesn't define: why the model said what it said. */
-export const SECOND_LOOK_EXTENSION = "com.example.demogrocery";
-
 export interface SecondLook {
   /** The day the records belong to: its store, date and seed. */
   day: string;
@@ -22,11 +19,11 @@ export interface SecondLook {
   observation: OissRecord<ShelfObservationData>;
 }
 
-export const dayKey = (f: DayFiles) => `${f.store}|${f.date}|${f.seed}`;
+export const secondLookDay = (f: DayFiles) => `${f.store}|${f.date}|${f.seed}`;
 
 /** The records of every second look taken on this day, added to the day's own. */
 export function withSecondLooks(files: DayFiles, looks: SecondLook[]): DayFiles {
-  const here = looks.filter((l) => l.day === dayKey(files));
+  const here = looks.filter((l) => l.day === secondLookDay(files));
   if (!here.length) return files;
   const r = files.records;
   return { ...files, records: { ...r, shelfObservations: [...r.shelfObservations, ...here.map((l) => l.observation)], evidence: [...(r.evidence ?? []), ...here.map((l) => l.evidence)] } };
@@ -99,7 +96,7 @@ export function secondLookRecords(day: IndexedDay, d: Disagreement, t: number, r
       extensions: { [SECOND_LOOK_EXTENSION]: { data: { reason: reply.reason, lookedAgainAt: [d.robot.id, d.other.id] } } },
     },
   };
-  return { day: dayKey(files), evidence, observation };
+  return { day: secondLookDay(files), evidence, observation };
 }
 
 /** Draws the frame, asks the model about it, and returns the second look's records. */
@@ -111,11 +108,3 @@ export async function takeSecondLook(day: IndexedDay, d: Disagreement, t: number
   const reply = await ask(picture.url, item?.name ?? v.facing.gtin, item?.category ?? "Grocery");
   return secondLookRecords(day, d, t, reply, seq);
 }
-
-/** What a second look's model said, from its record. */
-export function secondLookReason(r: OissRecord<ShelfObservationData>): string | undefined {
-  const data = r.data.extensions?.[SECOND_LOOK_EXTENSION]?.data as { reason?: unknown } | undefined;
-  return typeof data?.reason === "string" ? data.reason : undefined;
-}
-
-export const isSecondLook = (r: { source: string }) => r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX);

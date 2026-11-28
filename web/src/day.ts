@@ -382,6 +382,14 @@ export const ROBOT_SOURCE_SUFFIX = ":robot-1";
 export const LABEL_SOURCE_SUFFIX = ":esl";
 /** The store's second look: a vision model reading a shelf-camera frame of a facing two sources disagree about. */
 export const SECOND_LOOK_SOURCE_SUFFIX = ":second-look";
+/** The retailer's own namespace on a second look's record, for what OISS doesn't define: why the model said what it said. */
+export const SECOND_LOOK_EXTENSION = "com.example.demogrocery";
+
+/** What a second look's model said it saw, from its record. */
+export function secondLookReason(r: OissRecord<ShelfObservationData>): string | undefined {
+  const data = r.data.extensions?.[SECOND_LOOK_EXTENSION]?.data as { reason?: unknown } | undefined;
+  return typeof data?.reason === "string" ? data.reason : undefined;
+}
 
 /** The latest second look at a disagreement's facing, taken since the disagreement began and by time t. */
 export function secondLookAt(day: IndexedDay, facing: number, since: number, t: number): OissRecord<ShelfObservationData> | undefined {
