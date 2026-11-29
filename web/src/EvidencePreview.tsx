@@ -123,7 +123,11 @@ function paintClip(ctx: CanvasRenderingContext2D, clip: ClipTruth, t: number) {
 }
 
 const SPEED = 2;
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const mmss = (seconds: number) => {
+  // Times come from ISO strings, so allow for a hair of rounding before cutting to whole seconds.
+  const s = Math.floor(seconds + 0.001);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 
 /** A synthetic checkout clip that plays on a canvas, opening on the moment the vendor flagged. */
 function ClipPlayer({ clip, label }: { clip: ClipTruth; label: string }) {
