@@ -10,6 +10,8 @@ on:
   pull_request:
     paths:
       - "web/src/assistant/**"
+      - "web/src/shelfFrame.ts"
+      - "web/src/secondLook.ts"
       - "web/eval/**"
       - "netlify/functions/**"
       - "sim/src/**"
@@ -44,3 +46,22 @@ jobs:
           NVIDIA_ROUTER_MODEL: ${{ vars.NVIDIA_ROUTER_MODEL }}
           NVIDIA_SAFETY_MODEL: ${{ vars.NVIDIA_SAFETY_MODEL }}
         run: npm run eval:assistant -w web
+
+  # Draws the shelf-camera frame of each availability disagreement on the golden day and asks NVIDIA's vision
+  # model, through the site's own server code, whether the facing is out of stock, low or in stock, then
+  # checks the verdict against the simulator's shelf. Ten model calls.
+  second-look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Look and check
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_VISION_MODEL: ${{ vars.NVIDIA_VISION_MODEL }}
+        run: npm run eval:second-look -w web

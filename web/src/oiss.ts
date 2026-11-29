@@ -101,6 +101,7 @@ export interface ShelfObservationData {
   flags?: string[];
   confidence: number;
   evidence?: string[];
+  extensions?: Record<string, { schema?: string; data: unknown }>;
 }
 
 export interface ZoneMetricData {
