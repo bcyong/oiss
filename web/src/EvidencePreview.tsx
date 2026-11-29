@@ -1,8 +1,10 @@
-import type { ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { alertIdOf, clipFrame, type ClipTruth } from "./checkoutClip.ts";
 import { clockOf, secondsOf, type IndexedDay } from "./day.ts";
 import { checkoutName, humanize, itemNameAt } from "./describe.ts";
 import type { EvidenceData, OissRecord, ShelfObservationData } from "./oiss.ts";
-import { useShelfPicture } from "./shelfPicture.ts";
+import { FRAME_H, FRAME_W } from "./shelfFrame.ts";
+import { useCheckoutClip, useShelfPicture } from "./shelfPicture.ts";
 
 /** A small deterministic number from a string, so a placeholder looks the same every time. */
 function hash(s: string): number {
@@ -87,23 +89,116 @@ function ClipPlaceholder({ seed, seconds, self }: { seed: string; seconds: numbe
   );
 }
 
+/** Draws one moment of a checkout clip on a canvas, with the blurred people and the camera's burned-in text. */
+function paintClip(ctx: CanvasRenderingContext2D, clip: ClipTruth, t: number) {
+  const f = clipFrame(clip, t);
+  for (const r of f.rects) {
+    ctx.fillStyle = r.fill;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+  // People are blurred before a clip leaves the store, so each is a soft shape seen from above.
+  for (const p of f.people) {
+    const g = ctx.createRadialGradient(p.x, p.y, p.r * 0.2, p.x, p.y, p.r);
+    g.addColorStop(0, "rgba(150, 140, 132, 0.95)");
+    g.addColorStop(0.6, "rgba(120, 112, 106, 0.7)");
+    g.addColorStop(1, "rgba(120, 112, 106, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.font = "600 15px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+  ctx.fillRect(8, 8, ctx.measureText(f.camera).width + 30, 22);
+  const stampW = ctx.measureText(f.stamp).width;
+  ctx.fillRect(FRAME_W - stampW - 18, 8, stampW + 10, 22);
+  ctx.fillStyle = "#e0453a";
+  ctx.beginPath();
+  ctx.arc(19, 19, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#f2f2ee";
+  ctx.fillText(f.camera, 30, 12);
+  ctx.fillText(f.stamp, FRAME_W - stampW - 13, 12);
+}
+
+const SPEED = 2;
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/** A synthetic checkout clip that plays on a canvas, opening on the moment the vendor flagged. */
+function ClipPlayer({ clip, label }: { clip: ClipTruth; label: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const length = clip.end - clip.start;
+  const [offset, setOffset] = useState(clip.event - clip.start);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const ctx = canvas.current?.getContext("2d");
+    if (ctx) paintClip(ctx, clip, clip.start + offset);
+  }, [clip, offset]);
+
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = ((now - last) / 1000) * SPEED;
+      last = now;
+      let done = false;
+      setOffset((o) => {
+        const next = o + dt;
+        if (next >= length) {
+          done = true;
+          return length;
+        }
+        return next;
+      });
+      if (done) setPlaying(false);
+      else raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, length]);
+
+  const toggle = () => {
+    if (!playing && offset >= length - 0.05) setOffset(0);
+    setPlaying(!playing);
+  };
+  return (
+    <div className="clip-player">
+      <canvas ref={canvas} className="ev-image" width={FRAME_W} height={FRAME_H} role="img" aria-label={label} onClick={toggle} />
+      <div className="clip-controls">
+        <button type="button" className="clip-play" onClick={toggle} aria-label={playing ? "Pause the clip" : "Play the clip"}>
+          {playing ? "❚❚" : "▶"}
+        </button>
+        <input type="range" min={0} max={length} step={0.1} value={offset} aria-label="Position in the clip" onChange={(e) => (setPlaying(false), setOffset(Number(e.target.value)))} />
+        <span className="clip-time">
+          {mmss(offset)} / {mmss(length)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function EvidencePreview({ day, evidence, observation, onInspect }: { day: IndexedDay; evidence: OissRecord<EvidenceData>; observation?: OissRecord<ShelfObservationData>; onInspect?: (id: string) => void }) {
   const d = evidence.data;
   const still = d.mediaType.startsWith("image/");
   // The store is simulated, so a still is drawn from the simulator's own shelf at the moment it was taken.
   const picture = useShelfPicture(day.files, still ? d.location.facing : undefined, secondsOf(day, d.window.end));
+  // A clip is drawn from the simulator's own checkout over the clip's window.
+  const clip = useCheckoutClip(day.files, still ? null : alertIdOf(d.uri), d.location.fixture, secondsOf(day, d.window.start), secondsOf(day, d.window.end));
   const kept = new Date(d.retainUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
   const viewers = d.accessRoles.map(humanize).join(" and ").toLowerCase();
   if (d.mediaType.startsWith("video/")) {
     const seconds = (Date.parse(d.window.end) - Date.parse(d.window.start)) / 1000;
     return (
       <figure className="evidence">
-        <ClipPlaceholder seed={evidence.id} seconds={seconds} self={d.location.fixture?.startsWith("sco-") ?? false} />
+        {clip ? <ClipPlayer clip={clip} label={`Synthetic checkout clip of ${checkoutName(d.location.fixture)}, the flagged items outlined in yellow`} /> : <ClipPlaceholder seed={evidence.id} seconds={seconds} self={d.location.fixture?.startsWith("sco-") ?? false} />}
         <figcaption>
           <span>
-            {checkoutName(d.location.fixture)}, a {Math.round(seconds)}-second clip from {clockOf(day, d.window.start)}. {humanize(d.redaction)}, kept until {kept}, viewable by {viewers}.
+            {checkoutName(d.location.fixture)}, a {Math.round(seconds)}-second clip from {clockOf(day, d.window.start)}{clip ? ", flagged items outlined in yellow" : ""}. {humanize(d.redaction)}, kept until {kept}, viewable by {viewers}.
           </span>
-          <span className="muted">A drawn placeholder: the synthetic store has no camera footage.</span>
+          <span className="muted">{clip === undefined ? "Drawing the clip…" : clip ? "A synthetic clip, drawn from what really happened at the simulated checkout: the demo store has no cameras. The scanner lights green for each item it reads." : "A drawn placeholder: the synthetic store has no camera footage."}</span>
           {onInspect && (
             <button type="button" className="link" onClick={() => onInspect(evidence.id)}>
               Inspect Evidence {evidence.id}

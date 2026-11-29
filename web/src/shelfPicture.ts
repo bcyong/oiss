@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { DayFiles } from "./load.ts";
 import { FRAME_H, FRAME_W, frameRects, type FrameTruth } from "./shelfFrame.ts";
 import type { FrameAsk } from "./frame.worker.ts";
+import type { ClipTruth } from "./checkoutClip.ts";
 
 /**
  * Synthetic shelf-camera frames for the page: a worker plays the day again and says which units stand on
@@ -16,13 +17,13 @@ export interface ShelfPicture {
 
 let worker: Worker | null = null;
 let nextId = 1;
-const waiting = new Map<number, { resolve: (t: FrameTruth | null) => void; reject: (e: Error) => void }>();
+const waiting = new Map<number, { resolve: (t: unknown) => void; reject: (e: Error) => void }>();
 const cache = new Map<string, Promise<ShelfPicture | null>>();
 
 function frameWorker(): Worker {
   if (worker) return worker;
   const w = new Worker(new URL("./frame.worker.ts", import.meta.url), { type: "module" });
-  w.onmessage = (e: MessageEvent<{ id: number; truth?: FrameTruth | null; error?: string }>) => {
+  w.onmessage = (e: MessageEvent<{ id: number; truth?: unknown; error?: string }>) => {
     const p = waiting.get(e.data.id);
     waiting.delete(e.data.id);
     if (!p) return;
@@ -38,6 +39,20 @@ function frameWorker(): Worker {
   worker = w;
   return w;
 }
+
+function askWorker<T>(ask: FrameAsk): Promise<T | null> {
+  return new Promise<T | null>((resolve, reject) => {
+    waiting.set(ask.id, { resolve: (t) => resolve((t ?? null) as T | null), reject });
+    frameWorker().postMessage(ask);
+  });
+}
+
+const replay = (files: DayFiles) => ({
+  seed: files.seed,
+  date: files.date,
+  injections: (files.injected ?? []).map((f) => ({ kind: f.kind, facing: f.facing, t: f.start })),
+  requested: files.requested ?? [],
+});
 
 /** Draws a frame on a canvas and keeps it as a JPEG. */
 export function drawFrame(truth: FrameTruth): string {
@@ -62,10 +77,7 @@ export function shelfPicture(files: DayFiles, facing: string, t: number): Promis
   if (hit) return hit;
   const id = nextId++;
   const ask: FrameAsk = { id, seed: files.seed, date: files.date, injections, requested, facing, t: at };
-  const p = new Promise<FrameTruth | null>((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    frameWorker().postMessage(ask);
-  }).then((truth) => (truth ? { url: drawFrame(truth), truth } : null));
+  const p = askWorker<FrameTruth>(ask).then((truth) => (truth ? { url: drawFrame(truth), truth } : null));
   p.catch(() => cache.delete(k));
   if (cache.size > 200) cache.clear();
   cache.set(k, p);
@@ -89,4 +101,39 @@ export function useShelfPicture(files: DayFiles, facing: string | undefined, t: 
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!facing || typeof Worker === "undefined") return null;
   return picture?.key === key ? picture.value : undefined;
+}
+
+const clips = new Map<string, Promise<ClipTruth | null>>();
+
+/** What a checkout clip would have recorded at a lane over its window, from the simulator's own checkout. */
+export function checkoutClip(files: DayFiles, alert: string, lane: string, start: number, end: number): Promise<ClipTruth | null> {
+  const r = replay(files);
+  const k = JSON.stringify([r, alert, lane, Math.round(start), Math.round(end)]);
+  const hit = clips.get(k);
+  if (hit) return hit;
+  const p = askWorker<ClipTruth>({ id: nextId++, ...r, clip: { alert, lane, start, end } });
+  p.catch(() => clips.delete(k));
+  if (clips.size > 50) clips.clear();
+  clips.set(k, p);
+  return p;
+}
+
+/** A checkout clip for a component: undefined while it is worked out, null when there is none to draw. */
+export function useCheckoutClip(files: DayFiles, alert: string | null, lane: string | undefined, start: number, end: number): ClipTruth | null | undefined {
+  const [clip, setClip] = useState<{ key: string; value: ClipTruth | null } | undefined>();
+  const key = `${files.seed}|${files.date}|${files.injected?.length ?? 0}|${files.requested?.length ?? 0}|${alert}|${lane}|${Math.round(start)}`;
+  const ok = !!alert && !!lane && typeof Worker !== "undefined";
+  useEffect(() => {
+    if (!ok) return;
+    let live = true;
+    checkoutClip(files, alert!, lane!, start, end).then(
+      (value) => live && setClip({ key, value }),
+      () => live && setClip({ key, value: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ok) return null;
+  return clip?.key === key ? clip.value : undefined;
 }

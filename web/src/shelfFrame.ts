@@ -123,7 +123,7 @@ function hsl(h: number, s: number, l: number): string {
 }
 
 /** An item's packaging colours: the same item always looks the same. */
-function packColours(gtin: string): { body: string; band: string; cap: string } {
+export function packColours(gtin: string): { body: string; band: string; cap: string } {
   const h = hash(gtin);
   const hue = h % 360;
   return { body: hsl(hue, 0.55, 0.42 + ((h >>> 9) % 15) / 100), band: hsl((hue + 40) % 360, 0.25, 0.9), cap: hsl((hue + 180) % 360, 0.5, 0.35) };
