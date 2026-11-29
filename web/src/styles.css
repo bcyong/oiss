@@ -968,6 +968,14 @@ code {
   display: block;
   margin-top: 2px;
 }
+.cross-check {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cross-check-conflict {
+  color: var(--low);
+}
 .seen {
   display: block;
   font-size: 12px;

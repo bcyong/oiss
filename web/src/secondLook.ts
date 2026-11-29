@@ -1,4 +1,5 @@
 import type { SecondLookReply } from "./assistant/secondLookShared.ts";
+import { crossCheck } from "./crossCheck.ts";
 import { SECOND_LOOK_EXTENSION, type Disagreement, type IndexedDay } from "./day.ts";
 import type { DayFiles } from "./load.ts";
 import type { EvidenceData, OissRecord, ShelfObservationData } from "./oiss.ts";
@@ -9,7 +10,8 @@ import { shelfPicture } from "./shelfPicture.ts";
  * whether a facing has stock, the store takes a fresh frame from that shelf camera and asks an NVIDIA vision
  * model what it shows: Nemotron 3 Nano Omni, or whichever model the site names. The answer goes back into the day as two ordinary OISS records from a third
  * source: an Evidence record for the frame and a ShelfObservation with the verdict, which cites it. Any
- * OISS consumer, the store insights agent included, reads them like any other source.
+ * OISS consumer, the store insights agent included, reads them like any other source. The answer is then
+ * cross-checked against the facing's other records, none of them images (see crossCheck.ts).
  */
 
 export interface SecondLook {
@@ -93,7 +95,7 @@ export function secondLookRecords(day: IndexedDay, d: Disagreement, t: number, r
       planogramGtin: v.facing.gtin,
       confidence: reply.confidence,
       evidence: [evidenceId],
-      extensions: { [SECOND_LOOK_EXTENSION]: { data: { reason: reply.reason, lookedAgainAt: [d.robot.id, d.other.id] } } },
+      extensions: { [SECOND_LOOK_EXTENSION]: { data: { reason: reply.reason, lookedAgainAt: [d.robot.id, d.other.id], crossCheck: crossCheck(day, d, at, reply.status) } } },
     },
   };
   return { day: secondLookDay(files), evidence, observation };

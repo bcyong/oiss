@@ -13,6 +13,7 @@ import { appendFileSync } from "node:fs";
 import { runDay } from "@oiss/sim";
 import { handleSecondLook } from "../src/assistant/secondLookProxy.ts";
 import type { SecondLookReply } from "../src/assistant/secondLookShared.ts";
+import { crossCheck } from "../src/crossCheck.ts";
 import { clock, disagreementsUpTo, groupDisagreements, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { frameRects, frameStatus, frameTruth } from "../src/shelfFrame.ts";
@@ -39,6 +40,8 @@ const groups = groupDisagreements(disagreementsUpTo(day, 24 * 3600)).filter((g) 
 const rows: string[] = [];
 let right = 0;
 let answered = 0;
+let missed = 0;
+let flagged = 0;
 for (const g of groups) {
   const v = day.facings[g.latest.facing]!;
   const t = g.latest.t;
@@ -54,11 +57,15 @@ for (const g of groups) {
   if ("status" in body) {
     answered++;
     if (body.status === actual) right++;
-    rows.push(`| ${clock(t)} | ${item.name} | ${slot.units} of ${slot.capacity} | ${actual} | ${body.status} ${body.status === actual ? "✓" : "✗"} | ${body.reason} | ${body.model} | ${seconds}s |`);
-  } else rows.push(`| ${clock(t)} | ${item.name} | ${slot.units} of ${slot.capacity} | ${actual} | ${res.status} ${body.code} | ${body.error} | | ${seconds}s |`);
+    // What the cross-check against the facing's other records says, using only records from before the frame.
+    const check = crossCheck(day, g.latest, t, body.status).verdict;
+    if (body.status !== actual && check === "conflicts") flagged++;
+    if (body.status !== actual) missed++;
+    rows.push(`| ${clock(t)} | ${item.name} | ${slot.units} of ${slot.capacity} | ${actual} | ${body.status} ${body.status === actual ? "✓" : "✗"} | ${check} | ${body.reason} | ${body.model} | ${seconds}s |`);
+  } else rows.push(`| ${clock(t)} | ${item.name} | ${slot.units} of ${slot.capacity} | ${actual} | ${res.status} ${body.code} | | ${body.error} | | ${seconds}s |`);
 }
 
-const table = [`Second look: ${right} of ${groups.length} right, ${answered} answered.`, "", "| Time | Item | Units on the shelf | Really | Verdict | Reason | Model | Took |", "|---|---|---|---|---|---|---|---|", ...rows].join("\n");
+const table = [`Second look: ${right} of ${groups.length} right, ${answered} answered. The cross-check flagged ${flagged} of ${missed} wrong answers.`, "", "| Time | Item | Units on the shelf | Really | Verdict | Cross-check | Reason | Model | Took |", "|---|---|---|---|---|---|---|---|---|", ...rows].join("\n");
 console.log(table);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Second look\n\n${table}\n`);
 if (answered === 0 || right < Math.min(7, groups.length)) process.exit(1);

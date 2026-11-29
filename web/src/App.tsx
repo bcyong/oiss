@@ -17,6 +17,7 @@ import { approveTask, type Approval } from "./approve.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import { visionModelName } from "./assistant/secondLookShared.ts";
 import { takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
+import { crossCheckOf, crossCheckText } from "./crossCheck.ts";
 
 const SPEEDS = [
   { label: "Real time", value: 1 },
@@ -679,6 +680,10 @@ export function App({ start }: { start?: AppStart } = {}) {
                           >
                             {secondLookText(day, g.latest, look)}
                           </a>
+                          {(() => {
+                            const c = crossCheckOf(look);
+                            return c ? <span className={c.verdict === "conflicts" ? "cross-check cross-check-conflict" : "cross-check"}>{crossCheckText(day, c)}</span> : null;
+                          })()}
                         </span>
                       );
                     if (!stillDisagrees(day, g.latest, t)) return null;

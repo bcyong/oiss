@@ -8,6 +8,7 @@ import { runTool } from "../src/assistant/tools.ts";
 import { disagreementsUpTo, groupDisagreements, indexDay, secondLookAt, secondLookReason, secondsOf } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { secondLookRecords, withSecondLooks } from "../src/secondLook.ts";
+import { crossCheck, crossCheckOf, crossCheckText } from "../src/crossCheck.ts";
 import { FRAME_H, FRAME_W, frameRects, frameStatus, frameTruth, shownUnits } from "../src/shelfFrame.ts";
 import { framePng, pngDataUrl } from "../eval/png.ts";
 
@@ -178,6 +179,34 @@ test("a second look comes back as a shelf observation from a third source, backe
   assert.equal(row.secondLook.agreesWith, "the shelf-scanning robot");
   assert.equal(row.secondLook.frame, ev.id);
   assert.match(r.note, /secondLook/);
+  assert.ok(row.secondLook.crossCheck, "the agent sees the cross-check too");
+  assert.match(r.note, /crossCheck/);
+});
+
+test("a second look is cross-checked against the facing's restocking task and later shelf reads, never later records", () => {
+  const byItem = (name: string) => availability.find((g) => day.items.get(day.facings[g.latest.facing]!.facing.gtin)?.name === name)!;
+  // Almond milk: the restock was cancelled for no backroom stock and the camera later read it empty.
+  const milk = byItem("Demo Market Almond Milk");
+  const empty = crossCheck(day, milk.latest, END, "out_of_stock");
+  assert.equal(empty.verdict, "agrees");
+  assert.deepEqual(empty.checks.map((c) => c.type), ["oiss.Task", "oiss.ShelfObservation"]);
+  assert.equal(crossCheck(day, milk.latest, END, "in_stock").verdict, "conflicts");
+  // Apple juice: restocked and verified, then read in stock.
+  const juice = byItem("Copper Kettle Apple Juice 64 oz");
+  assert.equal(crossCheck(day, juice.latest, END, "in_stock").verdict, "agrees");
+  assert.equal(crossCheck(day, juice.latest, END, "out_of_stock").verdict, "conflicts");
+  // Lemon lime soda: the one the hosted model got wrong, calling it low; the robot's later read flags it.
+  const soda = byItem("Demo Market Lemon Lime Soda 12 Pack");
+  const low = crossCheck(day, soda.latest, END, "low_stock");
+  assert.equal(low.verdict, "conflicts");
+  assert.match(crossCheckText(day, low), /^Worth checking by hand: the robot read in stock at 8:12 PM\.$/);
+  // Only records from before the look count.
+  const early = crossCheck(day, milk.latest, milk.latest.t + 1, "out_of_stock");
+  for (const c of early.checks) assert.ok(secondsOf(day, c.at) <= milk.latest.t + 1, c.record);
+  // And the check is kept on the second look's own record.
+  const look = secondLookRecords(day, milk.latest, END, { model: SECOND_LOOK_MODEL, status: "out_of_stock", confidence: 0.9, reason: "Empty." }, 1);
+  assert.deepEqual(crossCheckOf(look.observation), empty);
+  assert.match(crossCheckText(day, empty), /^Fits the other records: the restocking task was cancelled for no stock in the backroom at 9:14 PM, and shelf camera shelf-cam-dairy-2 read out of stock at 8:45 PM\.$/);
 });
 
 test("the second look's server function stays free of the page's day index", () => {
