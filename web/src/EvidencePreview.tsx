@@ -187,12 +187,33 @@ function ClipPlayer({ clip, label }: { clip: ClipTruth; label: string }) {
 export function EvidencePreview({ day, evidence, observation, onInspect }: { day: IndexedDay; evidence: OissRecord<EvidenceData>; observation?: OissRecord<ShelfObservationData>; onInspect?: (id: string) => void }) {
   const d = evidence.data;
   const still = d.mediaType.startsWith("image/");
+  // Records the Explorer read come from no simulator, so nothing is drawn for them: only the record says what was kept.
+  const simulated = day.files.origin !== "imported";
   // The store is simulated, so a still is drawn from the simulator's own shelf at the moment it was taken.
-  const picture = useShelfPicture(day.files, still ? d.location.facing : undefined, secondsOf(day, d.window.end));
+  const picture = useShelfPicture(day.files, simulated && still ? d.location.facing : undefined, secondsOf(day, d.window.end));
   // A clip is drawn from the simulator's own checkout over the clip's window.
-  const clip = useCheckoutClip(day.files, still ? null : alertIdOf(d.uri), d.location.fixture, secondsOf(day, d.window.start), secondsOf(day, d.window.end));
-  const kept = new Date(d.retainUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-  const viewers = d.accessRoles.map(humanize).join(" and ").toLowerCase();
+  const clip = useCheckoutClip(day.files, simulated && !still ? alertIdOf(d.uri) : null, d.location.fixture, secondsOf(day, d.window.start), secondsOf(day, d.window.end));
+  const kept = d.retainUntil ? new Date(d.retainUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : undefined;
+  const viewers = (d.accessRoles ?? []).map(humanize).join(" and ").toLowerCase();
+  if (!simulated)
+    return (
+      <figure className="evidence">
+        <figcaption>
+          <span>
+            {d.mediaType} from {clockOf(day, d.window.start)} to {clockOf(day, d.window.end)}, kept at <code>{d.uri}</code>
+            {d.redaction ? `. ${humanize(d.redaction)}` : ""}
+            {kept ? `, kept until ${kept}` : ""}
+            {viewers ? `, viewable by ${viewers}` : ""}.
+          </span>
+          <span className="muted">The file itself isn't part of the records: an Evidence record says where it is kept and who may see it.</span>
+          {onInspect && (
+            <button type="button" className="link" onClick={() => onInspect(evidence.id)}>
+              Inspect Evidence {evidence.id}
+            </button>
+          )}
+        </figcaption>
+      </figure>
+    );
   if (d.mediaType.startsWith("video/")) {
     const seconds = (Date.parse(d.window.end) - Date.parse(d.window.start)) / 1000;
     return (

@@ -439,11 +439,19 @@ function frontEndStatus(day: IndexedDay, t: number, args: ToolArgs): ToolResult 
   const m = latest?.data.metrics;
   const openTask = tasksAt(day, t).find(({ latest }) => latest.data.kind === "open_lane" && OPEN_STATES.has(latest.data.state));
   const openLaneNow = openTask && stateWithTeam(openTask.latest.data.state, assigneeName(openTask.latest.data.assignedTo));
-  const meets = (m?.avgWaitSeconds ?? 0) >= OPEN_LANE_WAIT_SECONDS && (m?.openLanes ?? staffed) < staffed;
+  // Another store's records may leave out a metric, and its layout may list no staffed lanes: say only what they give.
+  const canJudge = m?.avgWaitSeconds !== undefined && staffed > 0;
+  const meets = canJudge && m!.avgWaitSeconds! >= OPEN_LANE_WAIT_SECONDS && (m?.openLanes ?? staffed) < staffed;
+  const reading = m && [m.openLanes !== undefined ? (staffed > 0 ? `${m.openLanes} of ${staffed} staffed lanes open` : `${m.openLanes} lanes open`) : undefined, m.queueLength !== undefined ? `${m.queueLength} in line` : undefined, m.avgWaitSeconds !== undefined ? `${m.avgWaitSeconds} s average wait` : undefined].filter(Boolean).join(", ");
+  const verdict = !canJudge
+    ? `The records don't give ${m?.avgWaitSeconds === undefined ? "the average wait" : "how many staffed lanes the store has"}, so the store's rule for opening another staffed lane can't be checked.`
+    : meets
+      ? `That meets the store's rule for opening another staffed lane. ${openLaneNow ? `An open-lane task is ${openLaneNow.toLowerCase()}.` : "No open-lane task is open yet."}`
+      : m?.openLanes === staffed
+        ? "Every staffed lane is open."
+        : "That is under the store's rule for opening another staffed lane.";
   return {
-    answer: latest
-      ? `${m?.openLanes} of ${staffed} staffed lanes open, ${m?.queueLength} in line, ${m?.avgWaitSeconds} s average wait (${intervalOf(day, latest)}). ${meets ? `That meets the store's rule for opening another staffed lane. ${openLaneNow ? `An open-lane task is ${openLaneNow.toLowerCase()}.` : "No open-lane task is open yet."}` : m?.openLanes === staffed ? "Every staffed lane is open." : "That is under the store's rule for opening another staffed lane."}`
-      : "No front-end reading yet today.",
+    answer: latest ? `${reading ? `${reading} ` : ""}(${intervalOf(day, latest)}). ${verdict}`.replace(/^\(/, "Front-end reading (") : "No front-end reading yet today.",
     hours,
     staffedLanesInStore: staffed,
     selfCheckoutStations: selfCheckoutCount(day),

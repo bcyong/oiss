@@ -315,18 +315,29 @@ function Details({ day, record, onInspect, t }: { day: IndexedDay; record: AnyRe
       );
     }
     case "oiss.StoreLayout": {
-      const d = (record as OissRecord<StoreLayoutData>).data;
+      // Only store and zones are required: a layout from another source may leave out the planogram and the rest.
+      const d = (record as OissRecord<StoreLayoutData>).data as Partial<StoreLayoutData> & Pick<StoreLayoutData, "store" | "zones">;
+      const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+      const lists: [unknown[] | undefined, string][] = [[d.zones, "zone"], [d.fixtures, "fixture"], [d.facings, "facing"], [d.cameras, "camera"]];
       return (
         <>
           <dt>Store</dt>
           <dd>
-            {d.store.name}, store {d.store.storeNumber}
+            {d.store.name}
+            {d.store.storeNumber ? `, store ${d.store.storeNumber}` : ""}
           </dd>
-          <dt>Planogram</dt>
-          <dd>{d.planogramVersion}</dd>
+          {d.planogramVersion && (
+            <>
+              <dt>Planogram</dt>
+              <dd>{d.planogramVersion}</dd>
+            </>
+          )}
           <dt>Contents</dt>
           <dd>
-            {d.zones.length} zones, {d.fixtures.length} fixtures, {d.facings.length} facings, {d.cameras.length} cameras
+            {lists
+              .filter(([list]) => list)
+              .map(([list, one]) => count(list!.length, one))
+              .join(", ")}
           </dd>
         </>
       );

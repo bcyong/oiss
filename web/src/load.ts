@@ -8,7 +8,8 @@ export interface DayFiles {
   store: string;
   date: string;
   seed: number;
-  origin: "golden" | "browser";
+  /** golden: the day the build wrote; browser: simulated on this page; imported: records the Explorer read. */
+  origin: "golden" | "browser" | "imported";
   records: DayRecords;
   itemMaster: ItemMaster;
   /**
