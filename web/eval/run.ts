@@ -9,7 +9,9 @@
  * A question the safety check turns down counts as a failure, since every sample question is an
  * ordinary store question. The model words each answer a little differently from run to run, so an answer that
  * fails a check is asked once more, and the question counts as passed if the second answer passes; the log and
- * the job summary still show every first-try miss. About 30 model calls, and a safety check on each question and answer. Prints a table, adds it to the GitHub job summary when there is one, and exits
+ * the job summary still show every first-try miss. A question whose model call runs past the server's time limit fails
+ * outright, since a visitor would see that as an error; the log times every step, so a slow model shows before
+ * it times out. About 30 model calls, and a safety check on each question and answer. Prints a table, adds it to the GitHub job summary when there is one, and exits
  * non-zero when an answer fails a check. Without a key it says so and exits zero, so a fork's pull
  * request isn't marked failed.
  */
@@ -17,10 +19,10 @@ import { appendFileSync } from "node:fs";
 import { DISTRICT_PEERS, runDay } from "@oiss/sim";
 import { simulatePeerStore } from "../src/peers.ts";
 import { SAMPLE_QUESTIONS } from "../src/assistant/agents.ts";
-import { handleAssistant, type StepReply, type StepRequest } from "../src/assistant/proxy.ts";
+import { DEFAULT_MODEL, FALLBACK_MODEL, handleAssistant, type StepRequest } from "../src/assistant/proxy.ts";
 import { handleForecast } from "../src/assistant/forecastProxy.ts";
 import { httpForecast, type Forecaster } from "../src/assistant/forecast.ts";
-import { ask, AssistantError, httpStep, type Step } from "../src/assistant/run.ts";
+import { ask, AssistantError, httpStep, stepReply, type Step } from "../src/assistant/run.ts";
 import { clock, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { checkAnswer, type Finding } from "./checks.ts";
@@ -53,7 +55,14 @@ interface Row {
   turnedDown?: number;
   /** What the first answer failed on, when it took a second try. */
   firstTry?: string;
+  /** Seconds the whole question took, and its slowest model step. */
+  seconds?: number;
+  slowest?: number;
 }
+
+/** Every model step's time, so the log shows how close each comes to the server's limit. */
+const stepTimes: { question: string; time: string; step: string; seconds: number; firstWords?: number; model?: string; error?: string }[] = [];
+const answerModel = process.env.NVIDIA_MODEL || DEFAULT_MODEL;
 
 // The stock forecast goes to NVIDIA Kumo Relational the same way: in process, or through a deployed site.
 let forecastNote = "";
@@ -85,31 +94,56 @@ for (const t of TIMES) {
     forecastNote = "";
     // The tool results the model last saw, which every fact in the answer has to come from.
     let toolText = "";
-    const step: Step = async (req: StepRequest) => {
+    const timed: Step = async (req: StepRequest, onDraft) => {
+      let started = Date.now();
+      let firstWords: number | undefined;
+      const name = req.step === "route" ? "route" : req.messages.at(-1)?.role === "user" && req.messages.length > 1 ? "propose" : req.final ? "final" : "agent";
+      const record = (extra: { model?: string; error?: string }) => stepTimes.push({ question, time: clock(t), step: name, seconds: (Date.now() - started) / 1000, firstWords, ...extra });
+      try {
+        const reply = await stepWithin(req, (draft) => {
+          firstWords ??= (Date.now() - started) / 1000;
+          onDraft?.(draft);
+        }, () => (started = Date.now()));
+        record({ model: reply.model });
+        return reply;
+      } catch (err) {
+        record({ error: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
+    };
+    const step: Step = async (req: StepRequest, onDraft) => {
       if (req.step === "agent") toolText = req.messages.filter((m) => m.role === "tool").map((m) => m.content).join("\n");
-      if (url) return httpStep(url)(req);
+      if (url) return httpStep(url)(req, onDraft);
       // Each question looks like its own visitor, so the server's per-visitor limit doesn't trip.
       const res = await handleAssistant(new Request("https://eval.invalid/api/assistant", { method: "POST", headers: { "content-type": "application/json", "x-nf-client-connection-ip": `eval-${n}` }, body: JSON.stringify(req) }), { key, model: process.env.NVIDIA_MODEL, routerModel: process.env.NVIDIA_ROUTER_MODEL, safetyModel: process.env.NVIDIA_SAFETY_MODEL });
-      const body = (await res.json()) as StepReply & { code?: string; error?: string };
-      if (!res.ok) throw new AssistantError(body.code ?? "upstream", body.error ?? `HTTP ${res.status}`);
-      return body;
+      return stepReply(res, onDraft);
+    };
+    // A deployed site counts every step from this one machine against one visitor's limit (60 steps in 10
+    // minutes), which a full run passes. So wait out the site's own limit rather than fail the question; the wait
+    // isn't counted in the step's time.
+    const stepWithin = async (req: StepRequest, onDraft: (draft: string) => void, waited: () => void) => {
+      for (let waits = 0; ; waits++) {
+        try {
+          return await step(req, onDraft);
+        } catch (err) {
+          if (!url || !(err instanceof AssistantError && err.code === "rate_limited") || waits >= 10) throw err;
+          console.log("        waiting a minute for the site's per-visitor limit");
+          await new Promise((r) => setTimeout(r, 60_000));
+          waited();
+        }
+      }
     };
     const attempt = async (): Promise<Row> => {
       try {
-        // A model call that runs past the server's time limit says nothing about the answer, so it gets one more try.
-        const a = await ask(day, t, question, step, undefined, loadPeers, forecaster).catch((err: unknown) => {
-          if (err instanceof AssistantError && err.code === "timeout") {
-            console.log(`        timed out once; asking again`);
-            return ask(day, t, question, step, undefined, loadPeers, forecaster);
-          }
-          throw err;
-        });
+        const a = await ask(day, t, question, timed, undefined, loadPeers, forecaster);
         const verdict = (c?: { verdict: string; model?: string }) => (c ? `${c.verdict}${c.model ? ` (${c.model})` : ""}` : "off");
         return { time: clock(t), question, agent: a.agent, findings: checkAnswer(a, toolText, question), text: a.text, safety: `question ${verdict(a.safety.question)}, answer ${verdict(a.safety.answer)}`, proposals: a.proposals.length, turnedDown: a.turnedDown.length };
       } catch (err) {
         return { time: clock(t), question, findings: [], error: err instanceof Error ? err.message : String(err) };
       }
     };
+    const firstStep = stepTimes.length;
+    const started = Date.now();
     let row = await attempt();
     // An answer that fails a check gets one more try, since the model words it differently each time. A safety
     // refusal or a server error isn't retried here: those say something about the setup, not the wording.
@@ -120,11 +154,13 @@ for (const t of TIMES) {
       if (row.text) for (const line of row.text.split("\n")) console.log(`        | ${line}`);
       row = { ...(await attempt()), firstTry: miss };
     }
-    rows.push(row);
+    const mine = stepTimes.slice(firstStep);
+    rows.push({ ...row, seconds: (Date.now() - started) / 1000, slowest: Math.max(0, ...mine.map((s) => s.seconds)) });
     const r = rows.at(-1)!;
     console.log(`${r.error ? "ERROR" : r.findings.length ? "FAIL " : "pass "} ${r.time}  ${question}${r.firstTry && !r.findings.length ? " (on the second try)" : ""}`);
     if (r.safety) console.log(`        safety: ${r.safety}; ${r.proposals} task(s) proposed, ${r.turnedDown ?? 0} turned down by the store's rules`);
     if (forecastNote) console.log(`        forecast: ${forecastNote}`);
+    console.log(`        ${r.seconds!.toFixed(1)} s in all: ${mine.map((s) => `${s.step} ${s.seconds.toFixed(1)} s${s.firstWords !== undefined ? ` (words from ${s.firstWords.toFixed(1)} s)` : ""}${s.error ? " (error)" : s.step !== "route" && s.model === FALLBACK_MODEL && answerModel !== FALLBACK_MODEL ? " (fast model)" : ""}`).join(", ")}`);
     for (const f of r.findings) console.log(`        ${f.check}: ${f.detail}`);
     if (r.error) console.log(`        ${r.error}`);
     // A failed answer's own words, so the log shows what the check caught.
@@ -133,17 +169,29 @@ for (const t of TIMES) {
 }
 
 const failed = rows.filter((r) => r.error || r.findings.length);
+const agentSteps = stepTimes.filter((s) => s.step !== "route");
+const slowest = [...stepTimes].sort((a, b) => b.seconds - a.seconds)[0];
+const handedOver = agentSteps.filter((s) => s.model === FALLBACK_MODEL && answerModel !== FALLBACK_MODEL).length;
+const timedOut = stepTimes.filter((s) => s.error && /too long/i.test(s.error)).length;
+const pct = (p: number) => {
+  const xs = agentSteps.filter((s) => !s.error).map((s) => s.seconds).sort((a, b) => a - b);
+  return xs.length ? xs[Math.min(xs.length - 1, Math.floor((p / 100) * xs.length))]!.toFixed(1) : "-";
+};
+const timing = `Model steps: ${stepTimes.length}; answering steps took ${pct(50)} s at the median and ${pct(90)} s at the 90th percentile; slowest ${slowest ? `${slowest.seconds.toFixed(1)} s (${slowest.step}, ${slowest.time}, "${slowest.question}")` : "-"}; ${handedOver} handed to the fast model after a timeout; ${timedOut} timed out.`;
 const retried = rows.filter((r) => r.firstTry && !r.error && !r.findings.length);
 const cell = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", "<br>");
 const summary = [
   `## Assistant answer check: ${rows.length - failed.length} of ${rows.length} passed${retried.length ? `, ${retried.length} after a second try` : ""}`,
   "",
-  "| Time | Question | Agent | Safety | Proposed | Result |",
-  "| --- | --- | --- | --- | --- | --- |",
-  ...rows.map((r) => `| ${r.time} | ${cell(r.question)} | ${r.agent ?? ""} | ${r.safety ?? ""} | ${r.proposals ?? ""} | ${r.error ? `Error: ${cell(r.error)}` : r.findings.length ? cell(r.findings.map((f) => `${f.check}: ${f.detail}`).join("\n")) : r.firstTry ? `Pass on the second try (first: ${cell(r.firstTry)})` : "Pass"} |`),
+  timing,
+  "",
+  "| Time | Question | Agent | Safety | Proposed | Seconds (slowest step) | Result |",
+  "| --- | --- | --- | --- | --- | --- | --- |",
+  ...rows.map((r) => `| ${r.time} | ${cell(r.question)} | ${r.agent ?? ""} | ${r.safety ?? ""} | ${r.proposals ?? ""} | ${r.seconds?.toFixed(1) ?? ""} (${r.slowest?.toFixed(1) ?? ""}) | ${r.error ? `Error: ${cell(r.error)}` : r.findings.length ? cell(r.findings.map((f) => `${f.check}: ${f.detail}`).join("\n")) : r.firstTry ? `Pass on the second try (first: ${cell(r.firstTry)})` : "Pass"} |`),
   "",
   ...failed.filter((r) => r.text).flatMap((r) => [`<details><summary>${r.time}: ${cell(r.question)}</summary>`, "", r.text!, "", "</details>", ""]),
 ].join("\n");
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
-console.log(`\n${rows.length - failed.length} of ${rows.length} answers passed${retried.length ? `, ${retried.length} of them on a second try` : ""}.`);
+console.log(`\n${timing}`);
+console.log(`${rows.length - failed.length} of ${rows.length} answers passed${retried.length ? `, ${retried.length} of them on a second try` : ""}.`);
 process.exit(failed.length ? 1 : 0);

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import { DISTRICT_PEERS, runDay } from "@oiss/sim";
 import { AGENT_IDS, AGENTS, agentPrompt, LIMITS, parseRoute, routerPrompt, startTools, TOOLS } from "../src/assistant/agents.ts";
-import { BLOCKED_ANSWER, DEFAULT_MODEL, FALLBACK_MODEL, handleAssistant, modelRequest, NVIDIA_URL, parseSafety, ROUTER_MODEL, SAFETY_FALLBACK_MODEL, SAFETY_MODEL, validate, type StepReply, type StepRequest } from "../src/assistant/proxy.ts";
-import { ask, citations, clean, dropToolCitations } from "../src/assistant/run.ts";
+import { BLOCKED_ANSWER, DEFAULT_MODEL, FALLBACK_MODEL, forgetModelHealth, handleAssistant, readStep, StepError, textToolCalls, modelRequest, NVIDIA_URL, parseSafety, ROUTER_MODEL, SAFETY_FALLBACK_MODEL, SAFETY_MODEL, validate, type StepReply, type StepRequest } from "../src/assistant/proxy.ts";
+import { ask, citations, clean, draftText, dropToolCitations } from "../src/assistant/run.ts";
 import { idsIn, runTool, storeCard, type PeerStore } from "../src/assistant/tools.ts";
 import { disagreementsUpTo, groupDisagreements, incidentsUpTo, indexDay, secondsOf, statusesAt, tasksAt } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { simulatePeerStore } from "../src/peers.ts";
+
+// Each test starts with no safety model marked as failing.
+beforeEach(() => forgetModelHealth());
 
 // The golden day, built the way the page's worker builds a day.
 const sim = runDay({ seed: 20261117, date: "2026-11-17" });
@@ -275,6 +278,33 @@ test("a question runs the router, the starting tools, the model's tool calls and
   assert.equal(first.step === "agent" && first.messages[0]!.role, "user");
 });
 
+test("an answer that comes with task proposals stays the answer, and the model isn't asked again", async () => {
+  let agentSteps = 0;
+  const model = async (req: StepRequest): Promise<StepReply> => {
+    if (req.step === "route") return { message: { content: '{"agent":"availability"}' } };
+    agentSteps++;
+    const propose = { id: "p1", type: "function" as const, function: { name: "propose_task", arguments: '{"kind":"replenish","facing":"A04-L-S4-F01","reason":"Likely to run out"}' } };
+    return { message: { content: "Replenish the cranberry sauce first.", tool_calls: [propose] } };
+  };
+  const drafts: string[] = [];
+  const a = await ask(day, T, "What should we replenish first?", model, undefined, undefined, undefined, (d) => drafts.push(d));
+  assert.equal(a.text, "Replenish the cranberry sauce first.");
+  assert.equal(agentSteps, 1);
+  assert.ok(a.tools.some((u) => u.name === "propose_task"));
+  // The draft the visitor watched isn't wiped before the answer lands.
+  assert.ok(!drafts.includes(""));
+});
+
+test("words written alongside a request for more tools are kept if the model never writes a full answer", async () => {
+  const model = async (req: StepRequest): Promise<StepReply> => {
+    if (req.step === "route") return { message: { content: '{"agent":"availability"}' } };
+    if (req.final) return { message: { content: "" } };
+    return { message: { content: "Cereal is the most urgent.", tool_calls: [{ id: "c1", type: "function", function: { name: "store_summary", arguments: "{}" } }] } };
+  };
+  const a = await ask(day, T, "What should we replenish first?", model);
+  assert.equal(a.text, "Cereal is the most urgent.");
+});
+
 test("the last model call gets no tools, so a question always ends", async () => {
   let n = 0;
   const loop = async (req: StepRequest): Promise<StepReply> => {
@@ -312,7 +342,7 @@ test("the server builds the model request itself and passes back only the agent'
   const { f, calls } = fakeModel({ choices: [{ message: { content: null, tool_calls: [{ id: "x", type: "function", function: { name: "shelf_gaps", arguments: "{}" } }, { id: "y", type: "function", function: { name: "run_shell", arguments: "{}" } }] } }] });
   const res = await handleAssistant(post({ step: "agent", agent: "availability", store: "Demo Market", now: "6:00 PM on 2026-11-17", messages: [{ role: "user", content: "What's out?" }] }), { key: "k", fetch: f });
   assert.equal(res.status, 200);
-  const body = (await res.json()) as StepReply;
+  const body = await readStep(res);
   assert.deepEqual(
     body.message.tool_calls!.map((c) => c.function.name),
     ["shelf_gaps"],
@@ -369,13 +399,107 @@ test("a retired model falls back once to the current one, then says the model is
   const env = { key: "k", safetyModel: "off" };
   const ok = await handleAssistant(post(agentStep), { ...env, fetch: gone(200) });
   assert.equal(ok.status, 200);
-  assert.equal(((await ok.json()) as StepReply).model, FALLBACK_MODEL);
+  assert.equal((await readStep(ok)).model, FALLBACK_MODEL);
   assert.deepEqual(calls, [DEFAULT_MODEL, FALLBACK_MODEL]);
   calls.length = 0;
   const bad = await handleAssistant(post(agentStep), { ...env, fetch: gone(410) });
-  assert.equal(bad.status, 502);
-  assert.equal((await bad.json()).code, "model_unavailable");
+  // The agent's step streams, so its error comes in the stream rather than as the response's status.
+  await assert.rejects(readStep(bad), (err: unknown) => err instanceof StepError && err.code === "model_unavailable");
   assert.deepEqual(calls, [DEFAULT_MODEL, FALLBACK_MODEL]);
+});
+
+test("an answering model that is slow to start hands the step to the fast model, and the stream says so", async () => {
+  const calls: { model: string; ms: number }[] = [];
+  const start = Date.now();
+  // The fast model both routes and stands in for the large one, so which model hangs depends on the step.
+  let hangs = DEFAULT_MODEL;
+  const slow = (async (_url: string, init: RequestInit) => {
+    const model = JSON.parse(String(init.body)).model as string;
+    calls.push({ model, ms: Date.now() - start });
+    // The hanging model never answers; it gives up only when the server's timer aborts it.
+    if (model === hangs)
+      return new Promise<Response>((_, reject) => {
+        // AbortSignal.timeout's timer doesn't hold the process open, so this one does until the abort.
+        const hold = setTimeout(() => {}, 5_000);
+        init.signal!.addEventListener("abort", () => {
+          clearTimeout(hold);
+          reject(init.signal!.reason);
+        });
+      });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "Cereal is low." } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const timing = { routeMs: 100, firstTokenMs: 150, idleMs: 100, answerTotalMs: 1_000, safetyMs: 50, keepAliveMs: 40 };
+  const step = { step: "agent", agent: "availability", store: "Demo Market", now: "1:00 PM", messages: [{ role: "user", content: "What's low?" }] };
+  const res = await handleAssistant(post(step), { key: "k", safetyModel: "off", fetch: slow, timing });
+  assert.equal(res.status, 200);
+  const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l) as { type: string; model?: string; content?: string });
+  // Keep-alives while the large model is silent, then a restart, the fast model's words and its reply.
+  assert.ok(lines.some((l) => l.type === "ping"));
+  assert.deepEqual(
+    lines.filter((l) => l.type !== "ping").map((l) => l.type),
+    ["restart", "delta", "reply"],
+  );
+  const reply = lines.at(-1)!;
+  assert.equal(reply.model, FALLBACK_MODEL);
+  assert.deepEqual(calls.map((c) => c.model), [DEFAULT_MODEL, FALLBACK_MODEL]);
+  assert.ok(calls[1]!.ms >= 140, "the fast model is asked only once the large one has had its time");
+
+  // A router that runs past its time isn't retried: the page routes by keywords instead.
+  calls.length = 0;
+  hangs = ROUTER_MODEL;
+  const routed = await handleAssistant(post({ step: "route", question: "What's low?" }), { key: "k", safetyModel: "off", fetch: slow, timing });
+  assert.equal(routed.status, 504);
+  assert.equal((await routed.json()).code, "timeout");
+  assert.deepEqual(calls.map((c) => c.model), [ROUTER_MODEL]);
+});
+
+test("the agent's step passes the model's words on as they stream, and puts streamed tool calls back together", async () => {
+  const sse = (chunks: unknown[]) => {
+    const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+    return new Response(text, { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+  const d = (delta: unknown) => ({ choices: [{ delta }] });
+  const words = (async () => sse([d({ role: "assistant" }), d({ content: "Cereal " }), d({ content: "is low." })])) as unknown as typeof fetch;
+  const drafts: string[] = [];
+  const reply = await readStep(await handleAssistant(post(agentStep()), { key: "k", safetyModel: "off", fetch: words }), (t) => drafts.push(t));
+  assert.equal(reply.message.content, "Cereal is low.");
+  assert.deepEqual(drafts, ["Cereal ", "Cereal is low."]);
+
+  const tools = (async () =>
+    sse([
+      d({ tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "shelf_", arguments: "" } }] }),
+      d({ tool_calls: [{ index: 0, function: { name: "gaps", arguments: '{"limit"' } }] }),
+      d({ tool_calls: [{ index: 0, function: { arguments: ": 5}" } }] }),
+      d({ tool_calls: [{ index: 1, id: "c2", function: { name: "run_shell", arguments: "{}" } }] }),
+    ])) as unknown as typeof fetch;
+  const asked = await readStep(await handleAssistant(post(agentStep()), { key: "k", safetyModel: "off", fetch: tools }));
+  assert.deepEqual(asked.message.tool_calls, [{ id: "c1", type: "function", function: { name: "shelf_gaps", arguments: '{"limit": 5}' } }]);
+  assert.equal(asked.message.content, null);
+});
+
+test("a safety model that times out is skipped for a while, so the next question doesn't wait for it", async () => {
+  let guardCalls = 0;
+  const f = (async (_url: string, init: RequestInit) => {
+    const model = JSON.parse(String(init.body)).model as string;
+    if (model === ROUTER_MODEL) return new Response(JSON.stringify({ choices: [{ message: { content: "availability" } }] }));
+    if (model === SAFETY_MODEL) return new Response("{}", { status: 404 });
+    guardCalls++;
+    return new Promise<Response>((_, reject) => {
+      const hold = setTimeout(() => {}, 5_000);
+      init.signal!.addEventListener("abort", () => {
+        clearTimeout(hold);
+        reject(init.signal!.reason);
+      });
+    });
+  }) as unknown as typeof fetch;
+  const env = { key: "k", fetch: f, timing: { safetyMs: 60 } };
+  const first = (await (await handleAssistant(post({ step: "route", question: "Lines?" }), env)).json()) as StepReply;
+  assert.equal(first.safety?.verdict, "unchecked");
+  const started = Date.now();
+  const second = (await (await handleAssistant(post({ step: "route", question: "Lines?" }), env)).json()) as StepReply;
+  assert.equal(second.safety?.verdict, "unchecked");
+  assert.equal(guardCalls, 1);
+  assert.ok(Date.now() - started < 50);
 });
 
 // The two models and the safety check.
@@ -401,7 +525,7 @@ test("the small model routes and the large one answers, and each reply names its
   const routed = (await (await handleAssistant(post({ step: "route", question: "What's low?" }), { key: "k", fetch: f })).json()) as StepReply;
   assert.equal(routed.model, ROUTER_MODEL);
   assert.deepEqual(routed.safety, { checked: "question", verdict: "safe", model: SAFETY_MODEL });
-  const answered = (await (await handleAssistant(post(agentStep()), { key: "k", fetch: f })).json()) as StepReply;
+  const answered = await readStep(await handleAssistant(post(agentStep()), { key: "k", fetch: f }));
   assert.equal(answered.model, DEFAULT_MODEL);
   assert.equal(answered.message.content, "Cereal is low.");
   assert.equal(answered.safety?.checked, "answer");
@@ -420,12 +544,12 @@ test("the safety check turns a question down, and withholds an answer it finds u
   assert.deepEqual(body.safety.categories, ["Violence", "Criminal Planning/Confessions"]);
 
   const a = byModel({ [DEFAULT_MODEL]: { content: "Something unsafe." }, [SAFETY_MODEL]: { content: "User Safety: safe\nResponse Safety: unsafe" } });
-  const reply = (await (await handleAssistant(post(agentStep()), { key: "k", fetch: a.f })).json()) as StepReply;
+  const reply = await readStep(await handleAssistant(post(agentStep()), { key: "k", fetch: a.f }));
   assert.equal(reply.message.content, BLOCKED_ANSWER);
   assert.equal(reply.safety?.verdict, "unsafe");
   // A step that asks for tools isn't an answer yet, so it isn't screened.
   const tools = byModel({ [DEFAULT_MODEL]: { tool_calls: [{ id: "a", type: "function", function: { name: "shelf_gaps", arguments: "{}" } }] } });
-  const t = (await (await handleAssistant(post(agentStep()), { key: "k", fetch: tools.f })).json()) as StepReply;
+  const t = await readStep(await handleAssistant(post(agentStep()), { key: "k", fetch: tools.f }));
   assert.equal(t.safety, undefined);
   assert.ok(!tools.calls.some((c) => c.model === SAFETY_MODEL));
 });
@@ -459,4 +583,27 @@ test("the safety verdict is read from either model's format", () => {
   assert.deepEqual(parseSafety('{"User Safety": "unsafe", "Safety Categories": "Violence, Threat"}', "question"), { verdict: "unsafe", categories: ["Violence", "Threat"] });
   assert.deepEqual(parseSafety("I can't tell.", "question"), { verdict: "unchecked" });
   assert.deepEqual(parseSafety("User Safety: safe", "answer"), { verdict: "unchecked" }, "an answer check needs the answer's verdict");
+});
+
+test("a tool call the model writes into its text becomes a real call and never shows as markup", async () => {
+  const written =
+    "Cereal is low.\n<tool_call>\n<function=propose_task>\n<parameter=kind>\nreplenish\n</parameter>\n<parameter=facing>\nA04-L-S4-F01\n</parameter>\n<parameter=reason>\n89% chance to run out by next robot pass, no open task\n</parameter>\n</function>\n</tool_call>";
+  const read = textToolCalls({ content: written });
+  assert.equal(read.content, "Cereal is low.");
+  assert.equal(read.tool_calls.length, 1);
+  assert.equal(read.tool_calls[0]!.function.name, "propose_task");
+  assert.deepEqual(JSON.parse(read.tool_calls[0]!.function.arguments), { kind: "replenish", facing: "A04-L-S4-F01", reason: "89% chance to run out by next robot pass, no open task" });
+  assert.deepEqual(JSON.parse(textToolCalls({ content: '<tool_call>{"name": "shelf_gaps", "arguments": {"limit": 5}}</tool_call>' }).tool_calls[0]!.function.arguments), { limit: 5 });
+  assert.deepEqual(JSON.parse(textToolCalls({ content: "<tool_call><function=shelf_gaps><parameter=limit>5</parameter></function></tool_call>" }).tool_calls[0]!.function.arguments), { limit: 5 });
+
+  // Through the server: the reply carries the call, and its text has no markup.
+  const f = (async () => new Response(JSON.stringify({ choices: [{ message: { content: written } }] }))) as unknown as typeof fetch;
+  const step = { step: "agent", agent: "availability", store: "Demo Market", now: "1:00 PM", messages: [{ role: "user", content: "What's low?" }] };
+  const reply = await readStep(await handleAssistant(post(step), { key: "k", safetyModel: "off", fetch: f }));
+  assert.equal(reply.message.content, "Cereal is low.");
+  assert.equal(reply.message.tool_calls?.[0]?.function.name, "propose_task");
+
+  // While it streams, the draft hides the markup, even half written.
+  assert.equal(draftText("Cereal is low.\n<tool_"), "Cereal is low.");
+  assert.equal(draftText("Cereal is low.\n<tool_call>\n<function=propose_task>\n<parameter=kind>"), "Cereal is low.");
 });

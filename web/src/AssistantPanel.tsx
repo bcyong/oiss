@@ -10,7 +10,7 @@ import type { Approval } from "./approve.ts";
 /** What the store manager did with one proposed task. */
 export type ProposalState = { state: "approving" } | { state: "dismissed" } | Approval;
 
-export type ChatEntry = { id: number; question: string; t: number } & ({ state: "asking"; progress: string } | { state: "answered"; answer: Answer; decisions?: Record<string, ProposalState> } | { state: "failed"; code: string; error: string });
+export type ChatEntry = { id: number; question: string; t: number } & ({ state: "asking"; progress: string; draft?: string } | { state: "answered"; answer: Answer; decisions?: Record<string, ProposalState> } | { state: "failed"; code: string; error: string });
 
 const proposalKey = (p: Proposal) => `${p.kind}:${p.facing}`;
 
@@ -174,8 +174,27 @@ export function AssistantPanel({ day, t, onInspect, entries, setEntries, onAppro
     setDraft("");
     setEntries((es) => [...es, { id, question: q, t, state: "asking", progress: "Starting" }]);
     const update = (e: ChatEntry) => setEntries((es) => es.map((x) => (x.id === id ? e : x)));
+    // The answer streams in as the model writes it; progress notes and the draft update the same entry.
+    let progress = "Starting";
+    let written = "";
+    const asking = () => update({ id, question: q, t, state: "asking", progress, draft: written });
     try {
-      const answer = await ask(day, t, q, step, (progress) => update({ id, question: q, t, state: "asking", progress }), peers, forecaster);
+      const answer = await ask(
+        day,
+        t,
+        q,
+        step,
+        (note) => {
+          progress = note;
+          asking();
+        },
+        peers,
+        forecaster,
+        (text) => {
+          written = text;
+          asking();
+        },
+      );
       update({ id, question: q, t, state: "answered", answer });
     } catch (err) {
       const code = err instanceof AssistantError ? err.code : "upstream";
@@ -209,7 +228,16 @@ export function AssistantPanel({ day, t, onInspect, entries, setEntries, onAppro
             <p className="question">
               {e.question} <span className="time">at {clock(e.t)}</span>
             </p>
-            {e.state === "asking" && <p className="note">{e.progress}…</p>}
+            {e.state === "asking" &&
+              (e.draft ? (
+                // The draft sits where the answer will, with the progress note where the answer's details go.
+                <div className="answer">
+                  <AnswerText text={e.draft} day={day} t={e.t} onInspect={onInspect} />
+                  <p className="note">{e.progress}…</p>
+                </div>
+              ) : (
+                <p className="note">{e.progress}…</p>
+              ))}
             {e.state === "failed" && <p className="note warn">{e.error}</p>}
             {e.state === "answered" && (
               <div className="answer">

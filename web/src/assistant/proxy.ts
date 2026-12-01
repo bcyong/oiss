@@ -22,6 +22,9 @@ export interface ProxyEnv {
   /** For tests. */
   fetch?: typeof fetch;
   now?: () => number;
+  timing?: Partial<Timing>;
+  /** The visitor's address, when the platform gives it apart from the headers. */
+  ip?: string;
 }
 
 export const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
@@ -33,10 +36,28 @@ export const ROUTER_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 /** Screens each question and answer. The 8B guard model is tried once if this one is gone. */
 export const SAFETY_MODEL = "nvidia/nemotron-3.5-content-safety";
 export const SAFETY_FALLBACK_MODEL = "nvidia/llama-3.1-nemotron-safety-guard-8b-v3";
-/** The safety check gets at most this long; past it, the answer goes back marked as not checked. */
-const SAFETY_TIMEOUT_MS = 8_000;
-/** Netlify ends a synchronous function after 60 seconds; one model call gets at most 25. */
-const UPSTREAM_TIMEOUT_MS = 25_000;
+
+/**
+ * How long each part of a step may take. All of these are the site's own limits. The assistant runs as a
+ * Netlify Edge Function, which has to send its response headers within 40 seconds but may then keep
+ * streaming. So the routing step, which answers in one piece, keeps well inside 40 seconds, and the agent's
+ * step streams: its headers go out at once and the model's words follow as it writes them.
+ */
+export interface Timing {
+  /** The routing model's call. */
+  routeMs: number;
+  /** Each safety model call. */
+  safetyMs: number;
+  /** The answering model's first words. Past this, the small, fast model answers the step instead. */
+  firstTokenMs: number;
+  /** The longest pause between the answering model's words once it has started. */
+  idleMs: number;
+  /** The answering model's whole answer. */
+  answerTotalMs: number;
+  /** How often a waiting stream sends a keep-alive line. */
+  keepAliveMs: number;
+}
+export const TIMING: Timing = { routeMs: 30_000, safetyMs: 10_000, firstTokenMs: 60_000, idleMs: 30_000, answerTotalMs: 180_000, keepAliveMs: 10_000 };
 
 export type StepRequest =
   | { step: "route"; question: string }
@@ -192,7 +213,7 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (origin && host && new URL(origin).host !== host) return fail(403, "forbidden", "This endpoint serves the demo page only.");
-  const ip = request.headers.get("x-nf-client-connection-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const ip = request.headers.get("x-nf-client-connection-ip") ?? env.ip ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   if (rateLimited(ip, (env.now ?? Date.now)())) return fail(429, "rate_limited", "The assistant is busy. Try again in a few minutes.");
   if (Number(request.headers.get("content-length") ?? 0) > LIMITS.maxChars * 2) return fail(413, "too_large", "The conversation is too long.");
 
@@ -205,90 +226,350 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
   const req = validate(body);
   if (typeof req === "string") return fail(400, "bad_request", req);
 
+  const timing = { ...TIMING, ...env.timing };
   const doFetch = env.fetch ?? fetch;
-  const post = (body: Record<string, unknown>, timeout: number) =>
+  const post = (body: Record<string, unknown>, signal: AbortSignal) =>
     doFetch(NVIDIA_URL, {
       method: "POST",
-      headers: { authorization: `Bearer ${env.key}`, "content-type": "application/json", accept: "application/json" },
+      headers: { authorization: `Bearer ${env.key}`, "content-type": "application/json", accept: body.stream ? "text/event-stream" : "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
+      signal,
     });
-  const call = (model: string) => post(modelRequest(req, model), UPSTREAM_TIMEOUT_MS);
   const gone = (r: Response) => r.status === 404 || r.status === 410;
 
   // The safety check. It never stops the assistant working: if the safety model can't be reached, the step
   // goes on and says it wasn't checked.
   const safetyModel = env.safetyModel || SAFETY_MODEL;
+  const clockNow = env.now ?? Date.now;
   const screen = async (checked: SafetyCheck["checked"], question: string, answer?: string): Promise<SafetyCheck | undefined> => {
     if (safetyModel === "off") return undefined;
-    const tryModel = async (model: string): Promise<SafetyCheck | "gone"> => {
-      const r = await post(safetyRequest(model, question, answer), SAFETY_TIMEOUT_MS);
-      // The status, and the start of NVIDIA's error, go to the function's own log, never to the page.
-      if (!r.ok || r.status === 202) console.warn(`Safety model ${model} answered ${r.status}: ${(await r.clone().text().catch(() => "")).slice(0, 200)}`);
-      if (gone(r)) return "gone";
-      if (!r.ok) return { checked, verdict: "unchecked", model };
-      const d = (await r.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
-      const text = d?.choices?.[0]?.message?.content;
-      return { checked, model, ...parseSafety(typeof text === "string" ? text : "", checked) };
-    };
-    try {
-      const first = await tryModel(safetyModel);
-      if (first !== "gone") return first;
-      if (safetyModel === SAFETY_FALLBACK_MODEL) return { checked, verdict: "unchecked" };
-      const second = await tryModel(SAFETY_FALLBACK_MODEL);
-      return second === "gone" ? { checked, verdict: "unchecked" } : second;
-    } catch {
-      return { checked, verdict: "unchecked", model: safetyModel };
+    const models = safetyModel === SAFETY_FALLBACK_MODEL ? [safetyModel] : [safetyModel, SAFETY_FALLBACK_MODEL];
+    for (const model of models) {
+      // A safety model that just failed is skipped for a while, so every question doesn't wait for it again.
+      if ((resting.get(model) ?? 0) > clockNow()) continue;
+      try {
+        const r = await post(safetyRequest(model, question, answer), AbortSignal.timeout(timing.safetyMs));
+        // The status, and the start of NVIDIA's error, go to the function's own log, never to the page.
+        if (!r.ok || r.status === 202) console.warn(`Safety model ${model} answered ${r.status}: ${(await r.clone().text().catch(() => "")).slice(0, 200)}`);
+        if (gone(r)) {
+          resting.set(model, clockNow() + GONE_REST_MS);
+          continue;
+        }
+        if (!r.ok) return { checked, verdict: "unchecked", model };
+        const d = (await r.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+        const text = d?.choices?.[0]?.message?.content;
+        return { checked, model, ...parseSafety(typeof text === "string" ? text : "", checked) };
+      } catch (err) {
+        console.warn(`Safety model ${model} ${isTimeout(err) ? `took over ${Math.round(timing.safetyMs / 1000)} s` : "couldn't be reached"}; skipping it for ${FAILED_REST_MS / 60_000} minutes.`);
+        resting.set(model, clockNow() + FAILED_REST_MS);
+        return { checked, verdict: "unchecked", model };
+      }
     }
+    return { checked, verdict: "unchecked" };
   };
 
-  // A small, fast model routes; the large one answers. Either falls back once if NVIDIA has retired it.
-  const model = req.step === "route" ? env.routerModel || ROUTER_MODEL : env.model || DEFAULT_MODEL;
-  const fallback = req.step === "route" ? env.model || DEFAULT_MODEL : FALLBACK_MODEL;
-  let used = model;
-  let res: Response;
-  // The question is screened while the router works on it.
-  const questionCheck = req.step === "route" ? screen("question", req.question) : Promise.resolve(undefined);
-  try {
-    res = await call(model);
-    if (gone(res) && model !== fallback) {
-      used = fallback;
-      res = await call(fallback);
-    }
-  } catch (err) {
-    const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-    return fail(504, timeout ? "timeout" : "upstream", timeout ? "The model took too long to answer." : "Couldn't reach the model.");
-  }
-  if (!res.ok) {
-    // Don't pass the provider's error text on: it can echo the request.
-    if (gone(res)) return fail(502, "model_unavailable", "The model provider no longer serves this site's model.");
+  /** What NVIDIA's error status means for the page. Its own error text can echo the request, so it stays here. */
+  const upstreamError = (res: Response): { status: number; code: string; error: string } => {
+    if (gone(res)) return { status: 502, code: "model_unavailable", error: "The model provider no longer serves this site's model." };
     const code = res.status === 429 ? "rate_limited" : res.status === 401 || res.status === 403 ? "not_configured" : "upstream";
-    return fail(res.status === 429 ? 429 : 502, code, code === "not_configured" ? "The model provider turned the site's API key down." : `The model provider answered ${res.status}.`);
+    return { status: res.status === 429 ? 429 : 502, code, error: code === "not_configured" ? "The model provider turned the site's API key down." : `The model provider answered ${res.status}.` };
+  };
+
+  if (req.step === "route") {
+    // A small, fast model routes, and falls back once to the large one if NVIDIA has retired it. The question
+    // is screened while the router works on it. This step answers in one piece, well inside the 40 seconds an
+    // edge function has to start its response.
+    const model = env.routerModel || ROUTER_MODEL;
+    const fallback = env.model || DEFAULT_MODEL;
+    const questionCheck = screen("question", req.question);
+    let used = model;
+    let res: Response;
+    try {
+      res = await post(modelRequest(req, model), AbortSignal.timeout(timing.routeMs));
+      if (gone(res) && model !== fallback) {
+        used = fallback;
+        res = await post(modelRequest(req, fallback), AbortSignal.timeout(timing.routeMs));
+      }
+    } catch (err) {
+      // A router that runs past its time isn't retried: the page routes by keywords instead.
+      const timeout = isTimeout(err);
+      return fail(504, timeout ? "timeout" : "upstream", timeout ? "The model took too long to answer." : "Couldn't reach the model.");
+    }
+    if (!res.ok) {
+      const e = upstreamError(res);
+      return fail(e.status, e.code, e.error);
+    }
+    const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+    const msg = data?.choices?.[0]?.message;
+    if (!msg) return fail(502, "upstream", "The model sent no answer.");
+    const asked = await questionCheck;
+    if (asked?.verdict === "unsafe") return json(422, { code: "blocked", error: "The safety check turned this question down.", safety: asked });
+    const reply: StepReply = { message: { content: typeof msg.content === "string" ? msg.content : null }, model: used, ...(asked ? { safety: asked } : {}) };
+    return json(200, reply);
   }
-  const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: unknown; tool_calls?: unknown } }[] } | null;
-  const msg = data?.choices?.[0]?.message;
-  if (!msg) return fail(502, "upstream", "The model sent no answer.");
-  const asked = await questionCheck;
-  if (asked?.verdict === "unsafe") return json(422, { code: "blocked", error: "The safety check turned this question down.", safety: asked });
-  const allowed = new Set<string>(req.step === "agent" && !req.final ? toolsFor(req.agent).map((t) => t.function.name) : []);
-  const calls = Array.isArray(msg.tool_calls)
-    ? (msg.tool_calls as Record<string, unknown>[])
-        .map((c, i) => {
-          const f = (c?.function ?? {}) as Record<string, unknown>;
-          const args = typeof f.arguments === "string" ? f.arguments : JSON.stringify(f.arguments ?? {});
-          return { id: typeof c?.id === "string" && c.id ? c.id.slice(0, 64) : `call-${i}`, type: "function" as const, function: { name: String(f.name ?? ""), arguments: args } };
-        })
-        .filter((c) => allowed.has(c.function.name))
-        .slice(0, 6)
-    : [];
-  let content = typeof msg.content === "string" ? msg.content : null;
-  let safety = asked;
-  // An answer, as opposed to a request for more tools, is screened with the question it answers.
-  if (req.step === "agent" && !calls.length && content?.trim()) {
-    const first = req.messages[0]!;
-    safety = await screen("answer", first.role === "user" ? first.content : "", content);
-    if (safety?.verdict === "unsafe") content = BLOCKED_ANSWER;
+
+  // The agent's step streams. Its headers go out at once, then one JSON object a line: the model's words as it
+  // writes them, a restart if another model takes over, keep-alives while it waits, and last the step's reply
+  // or an error.
+  const agentReq = req;
+  const model = env.model || DEFAULT_MODEL;
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const send = (event: StreamEvent) => {
+        if (open) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
+      const keepAlive = setInterval(() => send({ type: "ping" }), timing.keepAliveMs);
+      try {
+        let used = model;
+        let out = await streamModel(model, (text) => send({ type: "delta", content: text }));
+        // The large model is gone, fails or runs past its time: the small, fast model answers the same step.
+        if (model !== FALLBACK_MODEL && (out.kind === "timeout" || out.kind === "network" || (out.kind === "status" && gone(out.res)))) {
+          console.warn(`Model ${model} ${out.kind === "status" ? `answered ${out.res.status}` : out.kind === "timeout" ? "ran past its time" : "couldn't be reached"}; ${FALLBACK_MODEL} answers this step.`);
+          send({ type: "restart" });
+          used = FALLBACK_MODEL;
+          out = await streamModel(FALLBACK_MODEL, (text) => send({ type: "delta", content: text }));
+        }
+        if (out.kind === "timeout") return send({ type: "error", code: "timeout", error: "The model took too long to answer." });
+        if (out.kind === "network") return send({ type: "error", code: "upstream", error: "Couldn't reach the model." });
+        if (out.kind === "status") {
+          const e = upstreamError(out.res);
+          return send({ type: "error", code: e.code, error: e.error });
+        }
+        // Sometimes the model writes its tool calls into the text, in its own markup, rather than as tool calls.
+        // Those are read back out as calls, so they work and never show as raw markup.
+        const msg = textToolCalls(out.message);
+        const allowed = new Set<string>(!agentReq.final ? toolsFor(agentReq.agent).map((t) => t.function.name) : []);
+        const calls = (msg.tool_calls ?? []).filter((c) => allowed.has(c.function.name)).slice(0, 6);
+        let content = msg.content;
+        let safety: SafetyCheck | undefined;
+        // An answer, as opposed to a request for more tools, is screened with the question it answers. An answer
+        // that comes with task proposals is still an answer.
+        if (content?.trim() && calls.every((c) => c.function.name === "propose_task")) {
+          const first = agentReq.messages[0]!;
+          safety = await screen("answer", first.role === "user" ? first.content : "", content);
+          if (safety?.verdict === "unsafe") content = BLOCKED_ANSWER;
+        }
+        send({ type: "reply", message: { content, ...(calls.length ? { tool_calls: calls } : {}) }, model: used, ...(safety ? { safety } : {}) });
+      } catch {
+        send({ type: "error", code: "upstream", error: "Couldn't reach the model." });
+      } finally {
+        clearInterval(keepAlive);
+        open = false;
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, { status: 200, headers: { "content-type": STREAM_TYPE, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+
+  /**
+   * Asks one model for the agent's step with streaming on, passing its words on as they come. It gets
+   * firstTokenMs to start, idleMs between words and answerTotalMs in all. A reply that isn't a stream, as
+   * from a test's fake model, is read whole.
+   */
+  async function streamModel(name: string, onText: (text: string) => void): Promise<ModelOutcome> {
+    const ac = new AbortController();
+    const stop = () => ac.abort(new DOMException("The model took too long.", "TimeoutError"));
+    let idle = setTimeout(stop, timing.firstTokenMs);
+    const total = setTimeout(stop, timing.answerTotalMs);
+    const heard = () => {
+      clearTimeout(idle);
+      idle = setTimeout(stop, timing.idleMs);
+    };
+    try {
+      const res = await post({ ...modelRequest(agentReq, name), stream: true }, ac.signal);
+      if (!res.ok) return { kind: "status", res };
+      if (!(res.headers.get("content-type") ?? "").includes("text/event-stream") || !res.body) {
+        const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: unknown; tool_calls?: unknown } }[] } | null;
+        const m = data?.choices?.[0]?.message;
+        if (!m) return { kind: "status", res: new Response(null, { status: 502 }) };
+        const content = typeof m.content === "string" ? m.content : null;
+        if (content) onText(content);
+        return { kind: "ok", message: { content, tool_calls: readCalls(Array.isArray(m.tool_calls) ? (m.tool_calls as RawCall[]) : []) } };
+      }
+      let content = "";
+      const parts: RawCall[] = [];
+      let buffer = "";
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        let nl: number;
+        while ((nl = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (!line.startsWith("data:")) continue;
+          const data = line.slice(5).trim();
+          if (!data || data === "[DONE]") continue;
+          let chunk: { choices?: { delta?: { content?: unknown; tool_calls?: RawCall[] } }[] };
+          try {
+            chunk = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          const delta = chunk.choices?.[0]?.delta;
+          if (!delta) continue;
+          if (typeof delta.content === "string" && delta.content) {
+            heard();
+            content += delta.content;
+            onText(delta.content);
+          }
+          if (Array.isArray(delta.tool_calls)) {
+            heard();
+            // Tool calls arrive in pieces: an index, then the id and name, then the arguments a few characters at a time.
+            for (const piece of delta.tool_calls) {
+              const i = typeof piece.index === "number" ? piece.index : parts.length;
+              const into = (parts[i] ??= { function: { name: "", arguments: "" } });
+              if (typeof piece.id === "string" && piece.id) into.id = piece.id;
+              if (typeof piece.function?.name === "string") into.function!.name += piece.function.name;
+              if (typeof piece.function?.arguments === "string") into.function!.arguments += piece.function.arguments;
+            }
+          }
+        }
+      }
+      return { kind: "ok", message: { content: content || null, tool_calls: readCalls(parts.filter(Boolean)) } };
+    } catch (err) {
+      return { kind: isTimeout(err) || ac.signal.aborted ? "timeout" : "network" };
+    } finally {
+      clearTimeout(idle);
+      clearTimeout(total);
+    }
   }
-  const reply: StepReply = { message: { content, ...(calls.length ? { tool_calls: calls } : {}) }, model: used, ...(safety ? { safety } : {}) };
-  return json(200, reply);
+}
+
+/** Safety models that just failed, and until when each is skipped. Each function instance keeps its own. */
+const resting = new Map<string, number>();
+const GONE_REST_MS = 10 * 60_000;
+const FAILED_REST_MS = 2 * 60_000;
+/** For tests: forget which safety models failed. */
+export function forgetModelHealth(): void {
+  resting.clear();
+}
+
+const isTimeout = (err: unknown) => err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+
+/** The agent step's stream: one of these a line. */
+export const STREAM_TYPE = "application/x-ndjson";
+export type StreamEvent =
+  | { type: "delta"; content: string }
+  | { type: "restart" }
+  | { type: "ping" }
+  | ({ type: "reply" } & StepReply)
+  | { type: "error"; code: string; error: string };
+
+interface RawCall {
+  index?: number;
+  id?: string;
+  function?: { name?: string; arguments?: unknown };
+}
+type ModelOutcome = { kind: "ok"; message: { content: string | null; tool_calls: ToolCall[] } } | { kind: "status"; res: Response } | { kind: "timeout" } | { kind: "network" };
+
+/** A tool call the model wrote as text, in either the <function=…><parameter=…> form or as JSON. */
+const TEXT_CALL = /<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g;
+
+/**
+ * Moves tool calls that the model wrote into its text, as <tool_call> blocks, out of the text and into the
+ * message's tool calls. A block that can't be read is still taken out of the text.
+ */
+export function textToolCalls(message: { content: string | null; tool_calls?: ToolCall[] }): { content: string | null; tool_calls: ToolCall[] } {
+  const calls = [...(message.tool_calls ?? [])];
+  const content = message.content;
+  if (!content || !content.includes("<tool_call>")) return { content, tool_calls: calls };
+  const found: RawCall[] = [];
+  for (const [, inner] of content.matchAll(TEXT_CALL)) {
+    const body = inner!.trim();
+    const fn = /<function=([\w.-]+)>([\s\S]*?)(?:<\/function>|$)/.exec(body);
+    if (fn) {
+      const args: Record<string, unknown> = {};
+      for (const [, key, raw] of fn[2]!.matchAll(/<parameter=([\w.-]+)>([\s\S]*?)(?:<\/parameter>|$)/g)) {
+        const value = raw!.trim();
+        let parsed: unknown = value;
+        // A number, true or false, a list or an object is passed as such; anything else is text.
+        if (/^(?:-?\d+(?:\.\d+)?|true|false|null|\[[\s\S]*\]|\{[\s\S]*\})$/.test(value)) {
+          try {
+            parsed = JSON.parse(value);
+          } catch {
+            parsed = value;
+          }
+        }
+        args[key!] = parsed;
+      }
+      found.push({ function: { name: fn[1]!, arguments: JSON.stringify(args) } });
+      continue;
+    }
+    try {
+      const j = JSON.parse(body) as { name?: unknown; arguments?: unknown; parameters?: unknown };
+      if (typeof j.name === "string") found.push({ function: { name: j.name, arguments: j.arguments ?? j.parameters ?? {} } });
+    } catch {
+      // Not a call that can be read; it is still dropped from the text below.
+    }
+  }
+  const text = content.replace(TEXT_CALL, "").trim();
+  const read = readCalls(found).map((c, i) => ({ ...c, id: `text-call-${calls.length + i}` }));
+  return { content: text || null, tool_calls: [...calls, ...read] };
+}
+
+/** A model's tool calls in the shape the page sends back, with arguments always as text. */
+function readCalls(raw: RawCall[]): ToolCall[] {
+  return raw.map((c, i) => {
+    const f = c?.function ?? {};
+    const args = typeof f.arguments === "string" ? f.arguments : JSON.stringify(f.arguments ?? {});
+    return { id: typeof c?.id === "string" && c.id ? c.id.slice(0, 64) : `call-${i}`, type: "function" as const, function: { name: String(f.name ?? ""), arguments: args } };
+  });
+}
+
+/**
+ * Reads a step's reply: the agent's stream, or a whole JSON reply. Calls onDraft with the answer written so far
+ * as the model streams it. Throws a StepError for an error reply.
+ */
+export async function readStep(res: Response, onDraft?: (text: string) => void): Promise<StepReply> {
+  if (!(res.headers.get("content-type") ?? "").includes(STREAM_TYPE) || !res.body) {
+    const body = (await res.json().catch(() => null)) as (StepReply & { code?: string; error?: string }) | null;
+    if (!res.ok || !body?.message) throw new StepError(res.status, body?.code ?? (res.status === 404 ? "not_deployed" : "upstream"), body?.error ?? `The assistant answered ${res.status}.`);
+    return body;
+  }
+  let draft = "";
+  let buffer = "";
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += value;
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) >= 0 || (done && buffer.trim())) {
+      const line = (nl >= 0 ? buffer.slice(0, nl) : buffer).trim();
+      buffer = nl >= 0 ? buffer.slice(nl + 1) : "";
+      if (!line) continue;
+      let event: StreamEvent;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event.type === "delta") {
+        draft += event.content;
+        onDraft?.(draft);
+      } else if (event.type === "restart") {
+        draft = "";
+        onDraft?.(draft);
+      } else if (event.type === "error") throw new StepError(502, event.code, event.error);
+      else if (event.type === "reply") {
+        const { type: _type, ...reply } = event;
+        return reply;
+      }
+    }
+    if (done) break;
+  }
+  throw new StepError(502, "upstream", "The assistant's answer was cut off.");
+}
+
+export class StepError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
 }
