@@ -22,6 +22,7 @@ export interface ProxyEnv {
   /** For tests. */
   fetch?: typeof fetch;
   now?: () => number;
+  timing?: Partial<Timing>;
 }
 
 export const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
@@ -33,10 +34,28 @@ export const ROUTER_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 /** Screens each question and answer. The 8B guard model is tried once if this one is gone. */
 export const SAFETY_MODEL = "nvidia/nemotron-3.5-content-safety";
 export const SAFETY_FALLBACK_MODEL = "nvidia/llama-3.1-nemotron-safety-guard-8b-v3";
-/** The safety check gets at most this long; past it, the answer goes back marked as not checked. */
-const SAFETY_TIMEOUT_MS = 8_000;
-/** Netlify ends a synchronous function after 60 seconds; one model call gets at most 25. */
-const UPSTREAM_TIMEOUT_MS = 25_000;
+
+/**
+ * How long each part of one step may take. Netlify ends a synchronous function after 60 seconds, so a step
+ * plans to finish inside 55. Nemotron 3 Ultra writing a full answer over the agent's tool results often takes
+ * 25 to 35 seconds, so the answering model gets up to 38; if it runs past that, the small, fast model answers
+ * the same step with the time that's left, and the safety check gets what remains after that.
+ */
+export interface Timing {
+  /** The whole step, from the request arriving to the reply leaving. */
+  stepBudgetMs: number;
+  /** The routing model's call. */
+  routeMs: number;
+  /** The answering model's call. */
+  answerMs: number;
+  /** The fast model gets the step's remaining time, less the safety reserve, but never less than this. */
+  minFallbackMs: number;
+  /** Kept back for the answer's safety check when the fast model has to answer. */
+  safetyReserveMs: number;
+  /** The safety check gets at most this long; past it, the step goes on marked as not checked. */
+  safetyMs: number;
+}
+export const TIMING: Timing = { stepBudgetMs: 55_000, routeMs: 20_000, answerMs: 38_000, minFallbackMs: 8_000, safetyReserveMs: 5_000, safetyMs: 8_000 };
 
 export type StepRequest =
   | { step: "route"; question: string }
@@ -205,6 +224,10 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
   const req = validate(body);
   if (typeof req === "string") return fail(400, "bad_request", req);
 
+  const timing = { ...TIMING, ...env.timing };
+  const clockNow = env.now ?? Date.now;
+  const deadline = clockNow() + timing.stepBudgetMs;
+  const left = () => deadline - clockNow();
   const doFetch = env.fetch ?? fetch;
   const post = (body: Record<string, unknown>, timeout: number) =>
     doFetch(NVIDIA_URL, {
@@ -213,8 +236,9 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
-  const call = (model: string) => post(modelRequest(req, model), UPSTREAM_TIMEOUT_MS);
+  const call = (model: string, timeout: number) => post(modelRequest(req, model), timeout);
   const gone = (r: Response) => r.status === 404 || r.status === 410;
+  const isTimeout = (err: unknown) => err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
 
   // The safety check. It never stops the assistant working: if the safety model can't be reached, the step
   // goes on and says it wasn't checked.
@@ -222,7 +246,7 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
   const screen = async (checked: SafetyCheck["checked"], question: string, answer?: string): Promise<SafetyCheck | undefined> => {
     if (safetyModel === "off") return undefined;
     const tryModel = async (model: string): Promise<SafetyCheck | "gone"> => {
-      const r = await post(safetyRequest(model, question, answer), SAFETY_TIMEOUT_MS);
+      const r = await post(safetyRequest(model, question, answer), Math.max(1_000, Math.min(timing.safetyMs, left())));
       // The status, and the start of NVIDIA's error, go to the function's own log, never to the page.
       if (!r.ok || r.status === 202) console.warn(`Safety model ${model} answered ${r.status}: ${(await r.clone().text().catch(() => "")).slice(0, 200)}`);
       if (gone(r)) return "gone";
@@ -250,13 +274,23 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
   // The question is screened while the router works on it.
   const questionCheck = req.step === "route" ? screen("question", req.question) : Promise.resolve(undefined);
   try {
-    res = await call(model);
-    if (gone(res) && model !== fallback) {
+    try {
+      res = await call(model, req.step === "route" ? timing.routeMs : timing.answerMs);
+    } catch (err) {
+      // The answering model ran past its time: the fast model answers the same step with the time that's
+      // left, so the question still gets an answer inside Netlify's limit. The reply names the model that
+      // answered. The router's own timeout isn't retried; the page routes by keywords instead.
+      if (!isTimeout(err) || req.step !== "agent" || model === FALLBACK_MODEL) throw err;
+      console.warn(`Model ${model} took over ${Math.round(timing.answerMs / 1000)} s; ${FALLBACK_MODEL} answers this step.`);
+      used = FALLBACK_MODEL;
+      res = await call(FALLBACK_MODEL, Math.max(timing.minFallbackMs, left() - timing.safetyReserveMs));
+    }
+    if (gone(res) && used !== fallback) {
       used = fallback;
-      res = await call(fallback);
+      res = await call(fallback, Math.max(timing.minFallbackMs, left() - timing.safetyReserveMs));
     }
   } catch (err) {
-    const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    const timeout = isTimeout(err);
     return fail(504, timeout ? "timeout" : "upstream", timeout ? "The model took too long to answer." : "Couldn't reach the model.");
   }
   if (!res.ok) {

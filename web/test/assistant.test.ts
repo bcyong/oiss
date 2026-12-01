@@ -378,6 +378,46 @@ test("a retired model falls back once to the current one, then says the model is
   assert.deepEqual(calls, [DEFAULT_MODEL, FALLBACK_MODEL]);
 });
 
+test("an answering model that runs past its time hands the step to the fast model, inside the function's limit", async () => {
+  const calls: { model: string; ms: number }[] = [];
+  const start = Date.now();
+  // The fast model both routes and stands in for the large one, so which model hangs depends on the step.
+  let hangs = DEFAULT_MODEL;
+  const slow = (async (_url: string, init: RequestInit) => {
+    const model = JSON.parse(String(init.body)).model as string;
+    calls.push({ model, ms: Date.now() - start });
+    // The large model never answers in time; it gives up only when the server's timer aborts it.
+    if (model === hangs)
+      return new Promise<Response>((_, reject) => {
+        // AbortSignal.timeout's timer doesn't hold the process open, so this one does until the abort.
+        const hold = setTimeout(() => {}, 5_000);
+        init.signal!.addEventListener("abort", () => {
+          clearTimeout(hold);
+          reject(init.signal!.reason);
+        });
+      });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "Cereal is low." } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const timing = { stepBudgetMs: 400, answerMs: 150, routeMs: 100, minFallbackMs: 50, safetyReserveMs: 50, safetyMs: 50 };
+  const step = { step: "agent", agent: "availability", store: "Demo Market", now: "1:00 PM", messages: [{ role: "user", content: "What's low?" }] };
+  const res = await handleAssistant(post(step), { key: "k", safetyModel: "off", fetch: slow, timing });
+  assert.equal(res.status, 200);
+  const reply = (await res.json()) as StepReply;
+  assert.equal(reply.model, FALLBACK_MODEL);
+  assert.equal(reply.message.content, "Cereal is low.");
+  assert.deepEqual(calls.map((c) => c.model), [DEFAULT_MODEL, FALLBACK_MODEL]);
+  assert.ok(calls[1]!.ms >= 140, "the fast model is asked only once the large one has had its time");
+  assert.ok(Date.now() - start < timing.stepBudgetMs);
+
+  // A router that runs past its time isn't retried: the page routes by keywords instead.
+  calls.length = 0;
+  hangs = ROUTER_MODEL;
+  const routed = await handleAssistant(post({ step: "route", question: "What's low?" }), { key: "k", safetyModel: "off", fetch: slow, timing });
+  assert.equal(routed.status, 504);
+  assert.equal((await routed.json()).code, "timeout");
+  assert.deepEqual(calls.map((c) => c.model), [ROUTER_MODEL]);
+});
+
 // The two models and the safety check.
 
 /** A fake NVIDIA endpoint that answers each model with its own reply. */
