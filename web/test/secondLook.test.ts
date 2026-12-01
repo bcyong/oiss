@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runDay } from "@oiss/sim";
-import { handleSecondLook, COSMOS_MODEL, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL, reasons, SECOND_LOOK_URL, parseVerdict, validateSecondLook } from "../src/assistant/secondLookProxy.ts";
+import { handleSecondLook, COSMOS_FULLNESS, COSMOS_MODEL, FALLBACK_TIMEOUT_MS, FIRST_TIMEOUT_MS, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL, reasons, SECOND_LOOK_URL, parseObservation, parseVerdict, validateSecondLook } from "../src/assistant/secondLookProxy.ts";
 import type { SecondLookReply } from "../src/assistant/secondLookShared.ts";
 import { runTool } from "../src/assistant/tools.ts";
 import { disagreementsUpTo, groupDisagreements, indexDay, secondLookAt, secondLookReason, secondsOf } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { secondLookRecords, withSecondLooks } from "../src/secondLook.ts";
 import { crossCheck, crossCheckOf, crossCheckText } from "../src/crossCheck.ts";
-import { FRAME_H, FRAME_W, frameRects, frameStatus, frameTruth, shownUnits } from "../src/shelfFrame.ts";
+import { CLOSE_UP_MARGIN, CLOSE_UP_SCALE, closeUpRects, FRAME_H, FRAME_W, frameRects, frameStatus, frameTruth, outlineBox, shownUnits, type FrameRect } from "../src/shelfFrame.ts";
 import { framePng, pngDataUrl } from "../eval/png.ts";
 
 const sim = runDay({ seed: 20261117, date: "2026-11-17" });
@@ -17,7 +17,10 @@ const files: DayFiles = { store: sim.records.storeLayout.oissstore, date: "2026-
 const day = indexDay(files);
 const END = 23 * 3600;
 const availability = groupDisagreements(disagreementsUpTo(day, END)).filter((g) => g.latest.kind === "availability");
-const image = pngDataUrl(framePng(frameRects(frameTruth(sim.ground, day.facings[availability[0]!.latest.facing]!.facing.id, availability[0]!.latest.t)!)));
+const truth0 = frameTruth(sim.ground, day.facings[availability[0]!.latest.facing]!.facing.id, availability[0]!.latest.t)!;
+const image = pngDataUrl(framePng(frameRects(truth0)));
+const close0 = closeUpRects(truth0);
+const closeUp = pngDataUrl(framePng(close0.rects, close0.w, close0.h));
 
 const post = (body: unknown, headers: Record<string, string> = {}) => new Request("https://demo.test/api/second-look", { method: "POST", headers: { "content-type": "application/json", host: "demo.test", ...headers }, body: JSON.stringify(body) });
 const reply = (content: string, status = 200) => new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status, headers: { "content-type": "application/json" } });
@@ -137,6 +140,277 @@ test("the second look asks Nemotron 3 Nano Omni with the server's own prompt and
   assert.equal((await handleSecondLook(post({ image, item: "Cola", category: "Soda" }), {})).status, 503);
   assert.equal((await handleSecondLook(post({ image, item: "Cola", category: "Soda" }, { origin: "https://elsewhere.test" }), { key: "k", fetch: fetchOk })).status, 403);
   assert.equal((await handleSecondLook(post({ image: "nope", item: "Cola", category: "Soda" }), { key: "k", fetch: fetchOk })).status, 400);
+});
+
+/** Paints rectangles back to front, as the canvas and framePng do, into one colour per pixel. */
+function paint(rects: FrameRect[], w: number, h: number): string[] {
+  const px = new Array<string>(w * h).fill("");
+  for (const r of rects) for (let y = Math.max(0, r.y); y < Math.min(h, r.y + r.h); y++) for (let x = Math.max(0, r.x); x < Math.min(w, r.x + r.w); x++) px[y * w + x] = r.fill;
+  return px;
+}
+
+test("a close-up is the outlined facing cut from its frame and enlarged, pixel for pixel", () => {
+  for (const g of availability) {
+    const f = frameTruth(sim.ground, day.facings[g.latest.facing]!.facing.id, g.latest.t)!;
+    const frame = paint(frameRects(f), FRAME_W, FRAME_H);
+    const c = closeUpRects(f);
+    const b = outlineBox(f);
+    const x0 = Math.max(0, b.x - CLOSE_UP_MARGIN);
+    const y0 = Math.max(0, b.y - CLOSE_UP_MARGIN);
+    assert.equal(c.w, (Math.min(FRAME_W, b.x + b.w + CLOSE_UP_MARGIN) - x0) * CLOSE_UP_SCALE);
+    assert.equal(c.h, (Math.min(FRAME_H, b.y + b.h + CLOSE_UP_MARGIN) - y0) * CLOSE_UP_SCALE);
+    const near = paint(c.rects, c.w, c.h);
+    for (let y = 0; y < c.h; y++)
+      for (let x = 0; x < c.w; x++) assert.equal(near[y * c.w + x], frame[(y0 + Math.floor(y / CLOSE_UP_SCALE)) * FRAME_W + x0 + Math.floor(x / CLOSE_UP_SCALE)], `${x},${y}`);
+    // The whole yellow outline is in it.
+    assert.equal(c.rects.filter((r) => r.fill === "#ffd400").length, 4);
+  }
+  assert.ok(closeUp.length < 40_000, `a close-up is small: ${closeUp.length}`);
+});
+
+test("the server takes a close-up of the facing alongside the frame, checked the same way", () => {
+  const ok = { image, closeUp, item: "Orange Juice 52 oz", category: "Juice" };
+  assert.deepEqual(validateSecondLook(ok), ok);
+  assert.equal("closeUp" in (validateSecondLook({ image, item: "Cola", category: "Soda" }) as object), false);
+  for (const bad of [{ ...ok, closeUp: "https://example.com/shelf.jpg" }, { ...ok, closeUp: 7 }, { ...ok, closeUp: `data:image/png;base64,${"A".repeat(500_000)}` }])
+    assert.equal(typeof validateSecondLook(bad), "string", JSON.stringify(bad).slice(0, 80));
+});
+
+test("Cosmos says what it sees in the close-up, and the server applies the store's rule", () => {
+  const obs = (fullness: string, units = 3, inside = "Units stand on the shelf. More text.") => parseObservation(JSON.stringify({ inside_outline: inside, units_visible: units, fullness }));
+  assert.deepEqual(obs("empty", 0, "The outlined space is empty. Nothing stands there."), { status: "out_of_stock", confidence: 0.8, reason: "The outlined space is empty." });
+  assert.equal(obs("about half", 0)!.status, "out_of_stock", "no units seen is empty, whatever the fullness says");
+  assert.equal(obs("one or two units", 1)!.status, "low_stock");
+  assert.equal(obs("under a quarter")!.status, "low_stock");
+  assert.deepEqual(obs("about a quarter"), { status: "low_stock", confidence: 0.5, reason: "Units stand on the shelf." });
+  for (const f of ["about half", "about three quarters", "full"]) assert.equal(obs(f, 6)!.status, "in_stock", f);
+  assert.equal(COSMOS_FULLNESS.length, 7);
+  assert.equal(obs("half empty"), null, "only the listed fullness");
+  assert.equal(parseObservation('{"status": "in_stock"}'), null, "a verdict without a fullness is not an observation");
+  assert.equal(parseObservation(`<think>{"fullness": "full", "units_visible": 9}</think>{"inside_outline": "", "units_visible": 1, "fullness": "One or two units"}`)!.reason, "Fullness: one or two units.");
+  assert.ok(obs("full", 12, `${"Twelve units stand in rows ".repeat(20)}.`)!.reason.length <= 160);
+});
+
+test("a Cosmos model on its own server is shown the close-up, held to a schema and needs no NVIDIA key", async () => {
+  const COSMOS3 = "nvidia/cosmos3-nano-reasoner";
+  const calls: { url: string; headers: Record<string, string>; body: Record<string, any> }[] = [];
+  const fetchCosmos: typeof fetch = async (url, init) => {
+    calls.push({ url: String(url), headers: init!.headers as Record<string, string>, body: JSON.parse(String(init!.body)) });
+    return reply('{"inside_outline": "Two units stand at the right of the shelf. The rest is empty.", "units_visible": 2, "fullness": "one or two units"}');
+  };
+  const res = await handleSecondLook(post({ image, closeUp, item: "Demo Market Almond Milk", category: "Milk" }), { model: COSMOS3, cosmosUrl: "http://127.0.0.1:8080/v1/", fetch: fetchCosmos });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()) as SecondLookReply, { model: COSMOS3, status: "low_stock", confidence: 0.8, reason: "Two units stand at the right of the shelf." });
+  const call = calls[0]!;
+  assert.equal(call.url, "http://127.0.0.1:8080/v1/chat/completions");
+  assert.equal(call.headers.authorization, undefined, "no key unless COSMOS_API_KEY sets one");
+  const content = call.body.messages[0].content;
+  assert.equal(content.length, 2);
+  assert.deepEqual(content[1], { type: "image_url", image_url: { url: closeUp } }, "only the close-up");
+  assert.match(content[0].text, /Demo Market Almond Milk \(Milk\)/);
+  assert.match(content[0].text, /empty, one or two units, under a quarter, about a quarter, about half, about three quarters, full/);
+  assert.equal(call.body.temperature, 0);
+  assert.deepEqual(call.body.response_format.json_schema.schema.properties.fullness.enum, [...COSMOS_FULLNESS]);
+
+  // COSMOS_API_KEY goes to the Cosmos server; the NVIDIA key never does.
+  calls.length = 0;
+  await handleSecondLook(post({ image, closeUp, item: "Cola", category: "Soda" }), { key: "nvidia-key", model: COSMOS3, cosmosUrl: "http://127.0.0.1:8080/v1", cosmosKey: "local-key", fetch: fetchCosmos });
+  assert.equal(calls[0]!.headers.authorization, "Bearer local-key");
+
+  // Without an NVIDIA key there is no Nemotron to fall back on, and without COSMOS_URL there is nothing to ask.
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    calls.length = 0;
+    const down: typeof fetch = async (url, init) => {
+      calls.push({ url: String(url), headers: {}, body: JSON.parse(String(init!.body)) });
+      return new Response("model not loaded", { status: 503 });
+    };
+    assert.equal((await handleSecondLook(post({ image, closeUp, item: "Cola", category: "Soda" }), { model: COSMOS3, cosmosUrl: "http://127.0.0.1:8080/v1", fetch: down })).status, 502);
+    assert.equal(calls.length, 1);
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal((await handleSecondLook(post({ image, closeUp, item: "Cola", category: "Soda" }), { model: COSMOS3, fetch: fetchCosmos })).status, 503);
+  assert.equal((await handleSecondLook(post({ image, closeUp, item: "Cola", category: "Soda" }), { cosmosUrl: "http://127.0.0.1:8080/v1", fetch: fetchCosmos })).status, 503, "COSMOS_URL alone doesn't make Nemotron keyless");
+});
+
+test("Nemotron and a Cosmos model sent no close-up are asked as before", async () => {
+  const bodies: Record<string, any>[] = [];
+  const fetchAny: typeof fetch = async (url, init) => {
+    assert.equal(String(url), SECOND_LOOK_URL);
+    bodies.push(JSON.parse(String(init!.body)));
+    return reply('{"status": "in_stock", "confidence": 0.9, "reason": "Full."}');
+  };
+  await handleSecondLook(post({ image, closeUp, item: "Cola", category: "Soda" }), { key: "k", fetch: fetchAny });
+  await handleSecondLook(post({ image, item: "Cola", category: "Soda" }), { key: "k", model: COSMOS_MODEL, fetch: fetchAny });
+  for (const b of bodies) {
+    assert.deepEqual(b.messages[0].content[1], { type: "image_url", image_url: { url: image } }, "the whole frame");
+    assert.match(b.messages[0].content[0].text, /Is that facing out of stock, low on stock or in stock\?/);
+    assert.equal(b.response_format, undefined);
+    assert.equal(b.temperature, 0.2);
+  }
+});
+
+// The Cosmos server failing in every way it can, for the fallback tests. Requests come from their own visitor
+// so they never meet the other tests in the per-visitor limit.
+const COSMOS3 = "nvidia/cosmos3-nano-reasoner";
+const COSMOS_URL = "http://cosmos.test/v1";
+const fallbackPost = (body: unknown) => post(body, { "x-forwarded-for": "198.51.100.7" });
+const lookBody = { image, closeUp, item: "Cola 12 Pack", category: "Soda" };
+type Call = { url: string; auth?: string; body: Record<string, any>; signal: AbortSignal };
+type Server = (signal: AbortSignal) => Promise<Response>;
+const refuses: Server = () => Promise.reject(new TypeError("fetch failed"));
+/**
+ * Takes the request and never answers, until the server's own time limit aborts it. AbortSignal.timeout's
+ * timer doesn't keep Node running, so the server holds the process open itself, as an open connection would.
+ */
+const hangs: Server = (signal) =>
+  new Promise((_, reject) => {
+    const open = setInterval(() => {}, 1_000);
+    signal.addEventListener("abort", () => {
+      clearInterval(open);
+      reject(signal.reason);
+    });
+  });
+const answers = (status: number): Server => () => Promise.resolve(new Response("upstream detail", { status }));
+const nemotronAnswers: Server = () => Promise.resolve(reply('{"status": "low_stock", "confidence": 0.7, "reason": "One unit left."}'));
+/** A network where the Cosmos server and NVIDIA each behave as told, recording every request. */
+function network(cosmos: Server, nvidia: Server, calls: Call[]): typeof fetch {
+  return async (url, init) => {
+    const headers = init!.headers as Record<string, string>;
+    calls.push({ url: String(url), auth: headers.authorization, body: JSON.parse(String(init!.body)), signal: init!.signal! });
+    return String(url).startsWith(COSMOS_URL) ? cosmos(init!.signal!) : nvidia(init!.signal!);
+  };
+}
+/** Runs with console.warn quiet: the server logs every failure it falls back from. */
+async function quietly<T>(run: () => Promise<T>): Promise<T> {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    return await run();
+  } finally {
+    console.warn = warn;
+  }
+}
+const fast = { first: 50, fallback: 50 };
+
+test("when the Cosmos server can't give an answer, Nemotron 3 Nano Omni answers instead, once", async () => {
+  const failures: [string, Server][] = [
+    ["refuses the connection", refuses],
+    ["never answers", hangs],
+    ["is busy", answers(429)],
+    ["turns its key down", answers(401)],
+    ["forbids the request", answers(403)],
+    ["is down", answers(503)],
+    ["has no such model", answers(404)],
+    ["answers without a fullness", () => Promise.resolve(reply("I can see a shelf."))],
+  ];
+  for (const [what, cosmos] of failures) {
+    const calls: Call[] = [];
+    const res = await quietly(() => handleSecondLook(fallbackPost(lookBody), { key: "nvidia-key", model: COSMOS3, cosmosUrl: COSMOS_URL, cosmosKey: "cosmos-key", fetch: network(cosmos, nemotronAnswers, calls), timeoutsMs: fast }));
+    assert.equal(res.status, 200, `Cosmos ${what}`);
+    assert.deepEqual(await res.json(), { model: SECOND_LOOK_FALLBACK_MODEL, status: "low_stock", confidence: 0.7, reason: "One unit left." }, `the reply names Nemotron when Cosmos ${what}`);
+    assert.equal(calls.length, 2, `one try each when Cosmos ${what}`);
+    assert.equal(calls[0]!.url, `${COSMOS_URL}/chat/completions`);
+    assert.equal(calls[0]!.auth, "Bearer cosmos-key");
+    assert.equal(calls[1]!.url, SECOND_LOOK_URL);
+    assert.equal(calls[1]!.auth, "Bearer nvidia-key", "Nemotron gets the NVIDIA key, never the Cosmos server's");
+    assert.equal(calls[1]!.body.model, SECOND_LOOK_FALLBACK_MODEL);
+    assert.deepEqual(calls[1]!.body.messages[0].content[1], { type: "image_url", image_url: { url: image } }, "Nemotron gets the whole frame");
+    assert.match(calls[1]!.body.messages[0].content[0].text, /Is that facing out of stock, low on stock or in stock\?/, "and its own question");
+    assert.equal(calls[1]!.body.response_format, undefined);
+  }
+});
+
+test("without an NVIDIA key there is nothing to fall back on, and the page hears what went wrong with Cosmos", async () => {
+  for (const [what, cosmos, status, error] of [
+    ["refuses the connection", refuses, 502, /Couldn't reach the vision model/],
+    ["never answers", hangs, 504, /took too long/],
+    ["is down", answers(503), 502, /answered 503/],
+  ] as const) {
+    const calls: Call[] = [];
+    const res = await quietly(() => handleSecondLook(fallbackPost(lookBody), { model: COSMOS3, cosmosUrl: COSMOS_URL, fetch: network(cosmos, nemotronAnswers, calls), timeoutsMs: fast }));
+    assert.equal(res.status, status, `Cosmos ${what}`);
+    const text = await res.text();
+    assert.match(text, error);
+    assert.doesNotMatch(text, /upstream detail|fetch failed/, "the server's own words stay in the log");
+    assert.equal(calls.length, 1, `no second try when Cosmos ${what}`);
+  }
+});
+
+test("when Nemotron fails too, each is tried once and the page hears about Cosmos", async () => {
+  for (const [nvidia, status] of [[answers(500), 502], [refuses, 502], [hangs, 502]] as const) {
+    const calls: Call[] = [];
+    const res = await quietly(() => handleSecondLook(fallbackPost(lookBody), { key: "k", model: COSMOS3, cosmosUrl: COSMOS_URL, fetch: network(refuses, nvidia, calls), timeoutsMs: fast }));
+    assert.equal(res.status, status);
+    assert.match(await res.text(), /Couldn't reach the vision model/);
+    assert.equal(calls.length, 2);
+  }
+});
+
+test("a Cosmos model at NVIDIA shares NVIDIA's endpoint and key, so NVIDIA failing has no second try", async () => {
+  for (const [what, nvidia, status] of [
+    ["can't be reached", refuses, 502],
+    ["is too slow", hangs, 504],
+    ["is busy", answers(429), 429],
+    ["turns the key down", answers(401), 502],
+  ] as const) {
+    const calls: Call[] = [];
+    const res = await quietly(() => handleSecondLook(fallbackPost(lookBody), { key: "k", model: COSMOS3, fetch: network(nemotronAnswers, nvidia, calls), timeoutsMs: fast }));
+    assert.equal(res.status, status, `NVIDIA ${what}`);
+    assert.equal(calls.length, 1, `NVIDIA ${what}`);
+    assert.equal(calls[0]!.url, SECOND_LOOK_URL);
+  }
+  // A model NVIDIA no longer serves still falls back to Nemotron there, as before.
+  const calls: Call[] = [];
+  const res = await quietly(() => handleSecondLook(fallbackPost(lookBody), { key: "k", model: COSMOS3, fetch: network(nemotronAnswers, (s) => (calls.length === 1 ? answers(404)(s) : nemotronAnswers(s)), calls), timeoutsMs: fast }));
+  assert.equal(((await res.json()) as SecondLookReply).model, SECOND_LOOK_FALLBACK_MODEL);
+  assert.equal(calls.length, 2);
+});
+
+test("a Cloudflare Access token goes to the Cosmos server only, and Access turning the request away falls back", async () => {
+  const seen: { url: string; headers: Record<string, string>; redirect?: RequestRedirect }[] = [];
+  const env = { key: "nvidia-key", model: COSMOS3, cosmosUrl: "https://cosmos.example.test/v1", cosmosAccess: { id: "access-id.access", secret: "access-secret" }, timeoutsMs: fast };
+  const record = (url: RequestInfo | URL, init?: RequestInit) => seen.push({ url: String(url), headers: init!.headers as Record<string, string>, redirect: init!.redirect });
+  const ok: typeof fetch = async (url, init) => {
+    record(url, init);
+    return reply('{"inside_outline": "The space is empty.", "units_visible": 0, "fullness": "empty"}');
+  };
+  const res = await handleSecondLook(fallbackPost(lookBody), { ...env, fetch: ok });
+  assert.equal(((await res.json()) as SecondLookReply).model, COSMOS3);
+  assert.equal(seen[0]!.headers["cf-access-client-id"], "access-id.access");
+  assert.equal(seen[0]!.headers["cf-access-client-secret"], "access-secret");
+  assert.equal(seen[0]!.headers.authorization, undefined, "no bearer key unless COSMOS_API_KEY sets one");
+  assert.equal(seen[0]!.redirect, "manual", "a redirect from Access is never followed with the token");
+
+  // Access sends a request it turns away to its login page: that is a refusal, and Nemotron answers without the token.
+  seen.length = 0;
+  const accessSaysNo: typeof fetch = async (url, init) => {
+    record(url, init);
+    return String(url).startsWith(SECOND_LOOK_URL) ? nemotronAnswers(init!.signal!) : new Response(null, { status: 302, headers: { location: "https://example.cloudflareaccess.com/cdn-cgi/access/login" } });
+  };
+  const fell = await quietly(() => handleSecondLook(fallbackPost(lookBody), { ...env, fetch: accessSaysNo }));
+  assert.equal(((await fell.json()) as SecondLookReply).model, SECOND_LOOK_FALLBACK_MODEL);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1]!.url, SECOND_LOOK_URL);
+  assert.deepEqual(Object.keys(seen[1]!.headers).filter((h) => h.startsWith("cf-access")), [], "NVIDIA never sees the Access token");
+  assert.equal(seen[1]!.headers.authorization, "Bearer nvidia-key");
+  assert.equal(seen[1]!.redirect, undefined);
+});
+
+test("Cosmos gets 35 seconds before the fallback, and both fit in Netlify's 60", async () => {
+  assert.equal(FIRST_TIMEOUT_MS, 35_000);
+  assert.ok(FALLBACK_TIMEOUT_MS >= 15_000, "Nemotron gets time to answer too");
+  assert.ok(FIRST_TIMEOUT_MS + FALLBACK_TIMEOUT_MS < 60_000, "both tries finish before Netlify cuts the function off");
+  // With the real limits, a Cosmos server that takes its time still answers, and Nemotron isn't asked.
+  const calls: Call[] = [];
+  const slowCosmos: Server = (signal) =>
+    new Promise((resolve) => setTimeout(() => resolve(signal.aborted ? new Response("", { status: 499 }) : reply('{"inside_outline": "Six units stand in two rows.", "units_visible": 6, "fullness": "about half"}')), 1_500));
+  const res = await quietly(() => handleSecondLook(fallbackPost(lookBody), { key: "k", model: COSMOS3, cosmosUrl: COSMOS_URL, fetch: network(slowCosmos, nemotronAnswers, calls) }));
+  assert.deepEqual(await res.json(), { model: COSMOS3, status: "in_stock", confidence: 0.8, reason: "Six units stand in two rows." });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.signal.aborted, false, "the Cosmos request was never cut short");
 });
 
 /** Only the fields a version's schema defines may appear, so a second look's record is a valid one. */

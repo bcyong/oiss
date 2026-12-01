@@ -171,12 +171,45 @@ export function frameRects(f: FrameTruth): FrameRect[] {
     out.push({ x: margin, y: shelfY, w: FRAME_W - margin * 2, h: 3, fill: cold ? "#9fb3bf" : "#b8ada0" });
   });
   // The facing being looked at, outlined in yellow.
-  const x = Math.round(margin + f.target.col * colW) + 1;
-  const y = Math.round(margin + f.target.row * rowH) + 2;
-  const w = Math.round(colW) - 2;
-  const h = Math.round(rowH) - 4;
+  const { x, y, w, h } = outlineBox(f);
   const line = 4;
   const yellow = "#ffd400";
   out.push({ x, y, w, h: line, fill: yellow }, { x, y: y + h - line, w, h: line, fill: yellow }, { x, y, w: line, h, fill: yellow }, { x: x + w - line, y, w: line, h, fill: yellow });
   return out;
+}
+
+/** Where the yellow outline around the facing being looked at sits in the frame, its line included. */
+export function outlineBox(f: FrameTruth): { x: number; y: number; w: number; h: number } {
+  const margin = 12;
+  const colW = (FRAME_W - margin * 2) / COLS;
+  const rowH = (FRAME_H - margin * 2) / ROWS;
+  return { x: Math.round(margin + f.target.col * colW) + 1, y: Math.round(margin + f.target.row * rowH) + 2, w: Math.round(colW) - 2, h: Math.round(rowH) - 4 };
+}
+
+/** Frame pixels kept around the outline in a close-up, and how much a close-up enlarges them. */
+export const CLOSE_UP_MARGIN = 10;
+export const CLOSE_UP_SCALE = 3;
+
+/**
+ * A close-up of the outlined facing: the frame's rectangles cut to the outline and a little of its
+ * neighbours, then enlarged. In a whole frame the facing is about a fifteenth of the picture, and NVIDIA
+ * Cosmos judges how full it is far better from a close-up (see secondLookProxy.ts). A shelf camera can
+ * crop the same way, since it knows where each facing sits in its view.
+ */
+export function closeUpRects(f: FrameTruth): { w: number; h: number; rects: FrameRect[] } {
+  const b = outlineBox(f);
+  const x0 = Math.max(0, b.x - CLOSE_UP_MARGIN);
+  const y0 = Math.max(0, b.y - CLOSE_UP_MARGIN);
+  const x1 = Math.min(FRAME_W, b.x + b.w + CLOSE_UP_MARGIN);
+  const y1 = Math.min(FRAME_H, b.y + b.h + CLOSE_UP_MARGIN);
+  const s = CLOSE_UP_SCALE;
+  const rects: FrameRect[] = [];
+  for (const r of frameRects(f)) {
+    const left = Math.max(r.x, x0);
+    const top = Math.max(r.y, y0);
+    const right = Math.min(r.x + r.w, x1);
+    const bottom = Math.min(r.y + r.h, y1);
+    if (right > left && bottom > top) rects.push({ x: (left - x0) * s, y: (top - y0) * s, w: (right - left) * s, h: (bottom - top) * s, fill: r.fill });
+  }
+  return { w: (x1 - x0) * s, h: (y1 - y0) * s, rects };
 }

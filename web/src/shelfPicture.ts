@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DayFiles } from "./load.ts";
-import { FRAME_H, FRAME_W, frameRects, type FrameTruth } from "./shelfFrame.ts";
+import { closeUpRects, FRAME_H, FRAME_W, frameRects, type FrameRect, type FrameTruth } from "./shelfFrame.ts";
 import type { FrameAsk } from "./frame.worker.ts";
 import type { ClipTruth } from "./checkoutClip.ts";
 
@@ -12,6 +12,8 @@ import type { ClipTruth } from "./checkoutClip.ts";
 export interface ShelfPicture {
   /** The frame, as a JPEG data URL. */
   url: string;
+  /** A close-up of the outlined facing, as a JPEG data URL: what NVIDIA Cosmos is shown. */
+  closeUp: string;
   truth: FrameTruth;
 }
 
@@ -54,17 +56,28 @@ const replay = (files: DayFiles) => ({
   requested: files.requested ?? [],
 });
 
-/** Draws a frame on a canvas and keeps it as a JPEG. */
-export function drawFrame(truth: FrameTruth): string {
+/** Draws rectangles on a canvas and keeps the picture as a JPEG. */
+function drawRects(rects: FrameRect[], w: number, h: number): string {
   const canvas = document.createElement("canvas");
-  canvas.width = FRAME_W;
-  canvas.height = FRAME_H;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext("2d")!;
-  for (const r of frameRects(truth)) {
+  for (const r of rects) {
     ctx.fillStyle = r.fill;
     ctx.fillRect(r.x, r.y, r.w, r.h);
   }
   return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+/** Draws a frame on a canvas and keeps it as a JPEG. */
+export function drawFrame(truth: FrameTruth): string {
+  return drawRects(frameRects(truth), FRAME_W, FRAME_H);
+}
+
+/** Draws the close-up of a frame's outlined facing and keeps it as a JPEG. */
+export function drawCloseUp(truth: FrameTruth): string {
+  const c = closeUpRects(truth);
+  return drawRects(c.rects, c.w, c.h);
 }
 
 /** The frame a shelf camera would have taken of a facing at time t, from the simulator's own shelf. */
@@ -77,7 +90,7 @@ export function shelfPicture(files: DayFiles, facing: string, t: number): Promis
   if (hit) return hit;
   const id = nextId++;
   const ask: FrameAsk = { id, seed: files.seed, date: files.date, injections, requested, facing, t: at };
-  const p = askWorker<FrameTruth>(ask).then((truth) => (truth ? { url: drawFrame(truth), truth } : null));
+  const p = askWorker<FrameTruth>(ask).then((truth) => (truth ? { url: drawFrame(truth), closeUp: drawCloseUp(truth), truth } : null));
   p.catch(() => cache.delete(k));
   if (cache.size > 200) cache.clear();
   cache.set(k, p);
