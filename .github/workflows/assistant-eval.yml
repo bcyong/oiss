@@ -5,6 +5,10 @@ name: Assistant answer check
 # claims to have raised a task. About 50 calls to the NVIDIA-hosted models, plus a safety check on each
 # question and answer. It reports; it doesn't block a merge unless the repository's
 # branch protection is set to require it.
+#
+# Each time of day is its own job (answers (9 AM), answers (1 PM), answers (6 PM)), about a third of the calls
+# each, run one after another so they don't compete for NVIDIA's rate limit. When one fails on a 429, "Re-run
+# failed jobs" asks just those questions again instead of the whole set.
 
 on:
   pull_request:
@@ -35,8 +39,21 @@ concurrency:
 
 jobs:
   answers:
+    name: answers (${{ matrix.label }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # Every time of day reports on its own, and they take turns with NVIDIA's rate limit.
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - at: "9"
+            label: 9 AM
+          - at: "13"
+            label: 1 PM
+          - at: "18"
+            label: 6 PM
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,6 +68,7 @@ jobs:
           NVIDIA_ROUTER_MODEL: ${{ vars.NVIDIA_ROUTER_MODEL }}
           NVIDIA_SAFETY_MODEL: ${{ vars.NVIDIA_SAFETY_MODEL }}
           EVAL_URL: ${{ inputs.url }}
+          EVAL_AT: ${{ matrix.at }}
         run: npm run eval:assistant -w web
 
   # Draws the shelf-camera frame of each availability disagreement on the golden day and asks NVIDIA's vision
