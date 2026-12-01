@@ -77,7 +77,8 @@ export function statedCauses(answer: string, toolText: string): string[] {
   return [...new Set(out)];
 }
 
-const GENERIC = new Set(["the", "a", "an", "your", "that", "this", "each", "which", "store", "store's", "same", "other", "responsible", "right", "assigned", "routed"]);
+// Words that come before "team" without naming one, as in "by team: Grocery 37" or "one per team".
+const GENERIC = new Set(["the", "a", "an", "your", "that", "this", "each", "which", "store", "store's", "same", "other", "responsible", "right", "assigned", "routed", "by", "per", "every", "its", "their", "one", "any"]);
 
 /** Team names in the answer, such as "Price integrity team", that no tool returned. */
 export function unknownTeams(answer: string, toolText: string): string[] {
