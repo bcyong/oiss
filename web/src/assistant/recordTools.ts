@@ -327,7 +327,7 @@ const isLook = (r: AnyRecord) => r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX);
 
 /**
  * What look_at_evidence looks at: the image of the Evidence record named, or the one the ShelfObservation named
- * cites; with no id, the images behind the latest out-of-stock and low-stock reads, newest first.
+ * cites; with no id, the images behind the latest out-of-stock reads, then low-stock ones, newest first.
  */
 export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs): { targets: LookTarget[]; refused: { id: string; reason: string }[] } {
   const id = str(args.id);
@@ -353,15 +353,16 @@ export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs):
     }
     return { targets: [], refused: [{ id, reason: `It is a ${typeName(r!.type)}; give an Evidence or ShelfObservation id.` }] };
   }
-  const found: { at: number; target: LookTarget }[] = [];
+  const found: { at: number; out: boolean; target: LookTarget }[] = [];
   for (const v of day.facings) {
     const i = lastAtOrBefore(v.statusTimes, t);
     const obs = i < 0 ? undefined : v.statusObs[i];
     if (!obs || isLook(obs) || (obs.data.status !== "out_of_stock" && obs.data.status !== "low_stock")) continue;
     const ev = imageOf(obs);
-    if (ev) found.push({ at: v.statusTimes[i]!, target: { facing: v.facing.id, evidence: ev.id, record: obs.id } });
+    if (ev) found.push({ at: v.statusTimes[i]!, out: obs.data.status === "out_of_stock", target: { facing: v.facing.id, evidence: ev.id, record: obs.id } });
   }
-  return { targets: found.sort((a, b) => b.at - a.at).slice(0, MAX_LOOKS).map((f) => f.target), refused };
+  // Out of stock first, then low stock, each newest first.
+  return { targets: found.sort((a, b) => Number(b.out) - Number(a.out) || b.at - a.at).slice(0, MAX_LOOKS).map((f) => f.target), refused };
 }
 
 /** What each look at an image saw, beside the record that cited the image. */

@@ -207,7 +207,7 @@ export const TOOLS: Record<ToolName, ToolSpec> = {
   },
   look_at_evidence: {
     name: "look_at_evidence",
-    description: "Check shelf records against their own images: an NVIDIA vision model reads the still image an Evidence record points to and says whether the facing in it is out of stock, low or in stock. Give the id of an Evidence record, or of a ShelfObservation that cites one; with no id, it checks the latest out-of-stock and low-stock ShelfObservations that cite an image, newest first. Each look comes back as a new ShelfObservation that cites the image, with whether it agrees with the record that cited it. Only still images of a shelf facing are read, never clips or images of people, and only an image loaded with the records or drawn by the demo. At most three looks per question.",
+    description: "Check shelf records against their own images: an NVIDIA vision model reads the still image an Evidence record points to and says whether the facing in it is out of stock, low or in stock. Give the id of an Evidence record, or of a ShelfObservation that cites one; with no id, it checks the latest out-of-stock ShelfObservations that cite an image, then low-stock ones, newest first. Each look comes back as a new ShelfObservation that cites the image, with whether it agrees with the record that cited it. Only still images of a shelf facing are read, never clips or images of people, and only an image loaded with the records or drawn by the demo. At most three looks per question.",
     parameters: { type: "object", properties: { id: { type: "string", description: "An Evidence or ShelfObservation id." } }, additionalProperties: false },
   },
   task_history: {
