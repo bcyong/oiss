@@ -27,6 +27,8 @@ export type SecondLookStatus = (typeof SECOND_LOOK_STATUSES)[number];
 export interface SecondLookInput {
   /** The shelf-camera frame, as a data URL of a JPEG or PNG. */
   image: string;
+  /** A close-up of the outlined facing, cut from the frame and enlarged: what a Cosmos model is shown. */
+  closeUp?: string;
   /** The item the planogram puts on the facing, as the store names it. */
   item: string;
   /** Its category, such as Milk or Soda. */
@@ -44,7 +46,7 @@ export interface SecondLookReply {
 }
 
 export const SECOND_LOOK_LIMITS = {
-  /** A frame is about 30 KB; this leaves room for a larger one. */
+  /** A frame is about 30 KB, and so is its close-up; this leaves room for larger ones. */
   maxImageBytes: 400_000,
   maxItemChars: 80,
   maxReasonChars: 160,

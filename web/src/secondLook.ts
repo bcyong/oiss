@@ -1,4 +1,4 @@
-import type { SecondLookReply } from "./assistant/secondLookShared.ts";
+import type { SecondLookInput, SecondLookReply } from "./assistant/secondLookShared.ts";
 import { crossCheck } from "./crossCheck.ts";
 import { SECOND_LOOK_EXTENSION, type Disagreement, type IndexedDay } from "./day.ts";
 import type { DayFiles } from "./load.ts";
@@ -39,11 +39,11 @@ function isoAt(day: IndexedDay, t: number): string {
   return `${new Date(day.midnightMs + Math.round(t) * 1000 + minutes * 60_000).toISOString().slice(0, 19)}${offset}`;
 }
 
-/** Asks the site's second look function about a frame. */
-export async function askSecondLook(image: string, item: string, category: string, url = "/api/second-look"): Promise<SecondLookReply> {
+/** Asks the site's second look function about a frame and the close-up of its outlined facing. */
+export async function askSecondLook(input: SecondLookInput, url = "/api/second-look"): Promise<SecondLookReply> {
   let res: Response;
   try {
-    res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image, item, category }) });
+    res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
   } catch {
     throw new Error("Couldn't reach the second look.");
   }
@@ -107,6 +107,6 @@ export async function takeSecondLook(day: IndexedDay, d: Disagreement, t: number
   const picture = await shelfPicture(day.files, v.facing.id, t);
   if (!picture) throw new Error("Couldn't draw a frame of that facing.");
   const item = day.items.get(v.facing.gtin);
-  const reply = await ask(picture.url, item?.name ?? v.facing.gtin, item?.category ?? "Grocery");
+  const reply = await ask({ image: picture.url, closeUp: picture.closeUp, item: item?.name ?? v.facing.gtin, category: item?.category ?? "Grocery" });
   return secondLookRecords(day, d, t, reply, seq);
 }

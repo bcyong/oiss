@@ -12,7 +12,9 @@
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc -p .",
     "eval:assistant": "node eval/run.ts",
-    "eval:second-look": "node eval/secondLook.ts"
+    "eval:second-look": "node eval/secondLook.ts",
+    "export:cases": "node eval/exportCases.ts",
+    "export:ambiguous": "node eval/exportAmbiguous.ts"
   },
   "dependencies": {
     "@oiss/adapters": "0.1.0",
