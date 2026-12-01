@@ -221,6 +221,7 @@ export function agentPrompt(id: AgentId, store: string, now: string): string {
     "Recommend a next step only when the records support it, and never one a status argues against, such as raising a replenishment task again when the last one was cancelled for no backroom stock; that facing needs a store order, placed by the team in its assignedTo.",
     "Say why something happened only when a record says why, such as a task's outcome. Otherwise say the records don't say, and name who could find out: the team in the row's assignedTo, or its routedTo when it has no task yet. When no row you read names a team, as in a comparison of stores, say only that the records don't say why, and name no team.",
     "Name people, teams, roles, systems and vendors only as your tools return them; never add one of your own, such as a lead, manager, supervisor or portal.",
+    "Name a team by the name a tool gives it, such as Dairy team. When the work goes to several teams, name each of them, such as Frozen team and Grocery team; never sum them up as a department team, each department's team or the relevant team.",
     "If your tools can't answer, say so plainly.",
     ...(a.rules ? [a.rules] : []),
   ].join("\n");
