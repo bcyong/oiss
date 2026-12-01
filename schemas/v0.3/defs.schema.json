@@ -151,6 +151,10 @@
         "synthetic": {
           "description": "True for simulated data. Synthetic records must not be mixed with real ones without this flag.",
           "type": "boolean"
+        },
+        "sourceKind": {
+          "$ref": "vocab.schema.json#/$defs/sourceKind",
+          "description": "What kind of source the system is, such as a shelf-scanning robot or a shelf camera, so a consumer can tell sources apart without knowing their names."
         }
       },
       "required": [

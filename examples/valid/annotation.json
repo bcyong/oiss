@@ -16,7 +16,8 @@
       "model": {
         "name": "nvidia/cosmos3-nano-reasoner"
       },
-      "synthetic": true
+      "synthetic": true,
+      "sourceKind": "vision_model"
     },
     "window": {
       "start": "2026-11-25T09:19:50-08:00",

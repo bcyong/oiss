@@ -33,7 +33,7 @@ export type TaskKind = "replenish" | "go_back" | "fix_shelf_tag" | "review_excep
 type TaskState = "open" | "assigned" | "in_progress" | "done" | "verified" | "cancelled";
 export type TaskOutcome = "duplicate" | "resolved_elsewhere" | "no_backroom_stock" | "no_longer_needed" | "confirmed_loss" | "customer_paid" | "false_alarm" | "other";
 
-const PROV: Provenance = { system: "Demo Grocery task management", synthetic: true };
+const PROV: Provenance = { system: "Demo Grocery task management", sourceKind: "task_management", synthetic: true };
 const CREATED_BY = "system:task-management";
 
 /** Waits at or above this, with a staffed lane still closed, raise an open_lane task. */

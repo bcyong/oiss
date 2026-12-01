@@ -13,7 +13,8 @@
   "data": {
     "provenance": {
       "system": "Mock shelf-scanning robot",
-      "synthetic": true
+      "synthetic": true,
+      "sourceKind": "shelf_robot"
     },
     "window": {
       "start": "2026-11-25T14:00:00-08:00",

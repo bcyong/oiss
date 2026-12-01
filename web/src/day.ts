@@ -412,6 +412,28 @@ function tasksOn(full: DayFiles["records"], off: Set<string>): OissRecord<TaskDa
   return list.filter((r) => !off.has(r.data.provenance.system) && !raisedOnOff.has(r.subject));
 }
 
+/**
+ * What kind of source sent a record: its provenance.sourceKind (OISS 0.3), so sources are told apart by what
+ * they are, never by their names. Records from before 0.3 don't carry it, so for them the demo store's own
+ * source names stand in: a read with a camera in its location is a shelf camera, and the robot, the shelf
+ * labels and the second look are known by the ends of their source names.
+ */
+export function sourceKindOf(r: { source: string; data: unknown }): string {
+  const d = r.data as { provenance?: { sourceKind?: string }; location?: { camera?: string } };
+  if (d.provenance?.sourceKind) return d.provenance.sourceKind;
+  if (d.location?.camera) return "shelf_camera";
+  if (r.source.endsWith(ROBOT_SOURCE_SUFFIX)) return "shelf_robot";
+  if (r.source.endsWith(LABEL_SOURCE_SUFFIX)) return "shelf_label";
+  if (r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX)) return "vision_model";
+  return "other";
+}
+export const isRobot = (r: { source: string; data: unknown }) => sourceKindOf(r) === "shelf_robot";
+export const isCamera = (r: { source: string; data: unknown }) => sourceKindOf(r) === "shelf_camera";
+export const isLabel = (r: { source: string; data: unknown }) => sourceKindOf(r) === "shelf_label";
+
+/** The StoreLayout's zone of a kind, such as front_end or self_checkout, by its kind rather than its id. */
+export const zoneOfKind = (day: IndexedDay, kind: string): string | undefined => day.layout.zones.find((z) => z.kind === kind)?.id;
+
 export const ROBOT_SOURCE_SUFFIX = ":robot-1";
 export const LABEL_SOURCE_SUFFIX = ":esl";
 /** The store's second look: a vision model reading a picture of a facing, whose verdict is an Annotation on the reads it checks. */
@@ -446,9 +468,9 @@ function findDisagreements(facings: FacingView[]): Disagreement[] {
     let camera: OissRecord<ShelfObservationData> | undefined;
     let label: OissRecord<ShelfObservationData> | undefined;
     v.obs.forEach((r, i) => {
-      if (r.data.location.camera) camera = r;
-      else if (r.source.endsWith(LABEL_SOURCE_SUFFIX)) label = r;
-      else if (r.source.endsWith(ROBOT_SOURCE_SUFFIX)) {
+      if (isCamera(r)) camera = r;
+      else if (isLabel(r)) label = r;
+      else if (isRobot(r)) {
         const t = v.times[i]!;
         if (camera && camera.data.status && r.data.status && oos(camera) !== oos(r)) out.push({ t, facing, kind: "availability", robot: r, other: camera });
         if (camera && misplaced(camera) !== misplaced(r)) out.push({ t, facing, kind: "misplaced_item", robot: r, other: camera });
@@ -470,7 +492,7 @@ const ROBOT_OFFSET = 0.7;
  * time, so every distinct record time is a stop in front of the facings it read.
  */
 function robotRoute(obs: OissRecord<ShelfObservationData>[], facingIndex: Map<string, FacingView>, zones: Map<string, Zone>, sec: (iso: string) => number): IndexedDay["robot"] {
-  const mine = obs.filter((r) => r.source.endsWith(ROBOT_SOURCE_SUFFIX));
+  const mine = obs.filter(isRobot);
   const source = mine[0]?.source ?? "";
   const byTime = new Map<string, FacingView[]>();
   for (const r of mine) {

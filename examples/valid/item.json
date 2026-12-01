@@ -13,7 +13,8 @@
   "data": {
     "provenance": {
       "system": "Demo Grocery item master",
-      "synthetic": true
+      "synthetic": true,
+      "sourceKind": "item_master"
     },
     "gtin": "02000000001029",
     "name": "Demo Market Almond Milk",

@@ -86,7 +86,7 @@ export interface EslResult {
 export function adaptEslEvents(events: MockEslEvent[], config: EslAdapterConfig): EslResult {
   const index = layoutIndex(config.layout);
   const source = `urn:oiss:${config.store}:mock-vendor-d:esl`;
-  const provenance = { system: "Mock electronic shelf labels", vendor: "Vendor D", adapter: ADAPTER, synthetic: true };
+  const provenance = { system: "Mock electronic shelf labels", vendor: "Vendor D", sourceKind: "shelf_label", adapter: ADAPTER, synthetic: true };
   const result: EslResult = { observations: [], rejected: [] };
   const nextId = idCounter(config.timezone);
   for (const e of events) {

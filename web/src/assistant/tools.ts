@@ -1,7 +1,6 @@
 import { crossCheckOf } from "../crossCheck.ts";
-import { disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
+import { isCamera, isLabel, isRobot, zoneOfKind, disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
 import { assigneeName, checkoutName, INCIDENT_LABEL, INCIDENT_STATUS, money, observer, STATUS_LABEL, TASK_KIND, TASK_OUTCOME, TASK_STATE, zoneName } from "../describe.ts";
-import { OPEN_LANE_WAIT_SECONDS, routeTask } from "@oiss/sim";
 import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind } from "../oiss.ts";
 import { effectivePrivacy } from "../versions.ts";
 import { AGENTS, type AgentId, type ToolName } from "./agents.ts";
@@ -42,23 +41,19 @@ const STOCK_NOTE =
 const DONE_STATES = new Set(["done", "verified"]);
 const NO_REASON = "The record doesn't say why.";
 
-/**
- * The team a kind of work goes to: the team the store's StoreProfile gives it, or, for a day without one, the
- * demo store's own routing.
- */
-function routeId(day: IndexedDay, kind: TaskData["kind"], department?: string): { id: string; name: string } {
-  const team = teamFor(day.profile, kind, department, kind === "open_lane" ? "front-end" : undefined);
-  if (team) return team;
-  const id = routeTask(kind as Parameters<typeof routeTask>[0], department);
-  return { id, name: assigneeName(id) };
-}
-const routedTo = (day: IndexedDay, kind: TaskData["kind"], department?: string) => routeId(day, kind, department).name;
+/** The team a kind of work goes to, as the store's StoreProfile gives it; undefined when the records don't say. */
+const routeId = (day: IndexedDay, kind: TaskData["kind"], department?: string): { id: string; name: string } | undefined => teamFor(day.profile, kind, department, kind === "open_lane" ? FRONT(day) : undefined);
+const routedTo = (day: IndexedDay, kind: TaskData["kind"], department?: string) => routeId(day, kind, department)?.name;
 
-/** Waits at or above this many seconds, with a staffed lane closed, call for another lane: the StoreProfile's open-lane rule, else the demo store's. */
+/** Waits at or above this many seconds, with a staffed lane closed, call for another lane: the StoreProfile's open-lane rule, if it gives one. */
 const openLaneSeconds = (day: IndexedDay) => {
   const rule = ruleOf(day.profile, "open-lane");
-  return rule && rule.metric === "avgWaitSeconds" ? rule.threshold : OPEN_LANE_WAIT_SECONDS;
+  return rule && rule.metric === "avgWaitSeconds" ? rule.threshold : undefined;
 };
+
+/** The staffed lanes' zone and the self-checkout zone, by their StoreLayout kind. A store without one has "" here, and no metrics. */
+const FRONT = (day: IndexedDay) => zoneOfKind(day, "front_end") ?? "";
+const SCO = (day: IndexedDay) => zoneOfKind(day, "self_checkout") ?? "";
 
 /** Store time t as epoch milliseconds, for the reference records' timestamps. */
 const msAt = (day: IndexedDay, t: number) => day.midnightMs + t * 1000;
@@ -213,8 +208,8 @@ function storeSummary(day: IndexedDay, t: number): ToolResult {
     reviews[review.bucket]++;
     if (review.finding) reviewFindings[review.finding] = (reviewFindings[review.finding] ?? 0) + 1;
   }
-  const front = zoneMetricAt(day, "front-end", t);
-  const sco = zoneMetricAt(day, "self-checkout", t);
+  const front = zoneMetricAt(day, FRONT(day), t);
+  const sco = zoneMetricAt(day, SCO(day), t);
   const lane = (r: typeof front, of: number) => r && { id: r.id, interval: intervalOf(day, r), inLine: r.data.metrics.queueLength, avgWaitSeconds: r.data.metrics.avgWaitSeconds, openLanes: r.data.metrics.openLanes, of };
   return {
     facings: day.facings.length,
@@ -353,9 +348,9 @@ function findItem(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
       ...where(day, v),
       shelfStatusNow: statusNow(day, v, t),
       shelfTag: tagStatus(day, v, t)?.row ?? "No price problem in the latest reads.",
-      robot: report(day, lastFrom(v, t, (r) => r.source.endsWith(ROBOT_SOURCE_SUFFIX))),
-      shelfCamera: report(day, lastFrom(v, t, (r) => !!r.data.location.camera)),
-      shelfLabels: report(day, lastFrom(v, t, (r) => r.source.endsWith(LABEL_SOURCE_SUFFIX))),
+      robot: report(day, lastFrom(v, t, isRobot)),
+      shelfCamera: report(day, lastFrom(v, t, isCamera)),
+      shelfLabels: report(day, lastFrom(v, t, isLabel)),
       tasks: (day.tasksByFacing.get(v.facing.id) ?? []).map((view) => taskLine(day, view, t)).filter(Boolean),
       stock: stockOf(day, v.facing.gtin, t),
     })),
@@ -390,8 +385,8 @@ type TagBucket = "wrongOnShelf" | "fixedWaitingForRead" | "flaggedAgainAfterFix"
 
 /** Where a facing's shelf tag stands, when its latest robot tag read or its shelf label's latest report flags a price mismatch. */
 function tagStatus(day: IndexedDay, v: FacingView, t: number): { bucket: TagBucket; row: ToolResult } | undefined {
-  const robot = lastFrom(v, t, (r) => r.source.endsWith(ROBOT_SOURCE_SUFFIX) && !!r.data.tagPrice);
-  const label = lastFrom(v, t, (r) => r.source.endsWith(LABEL_SOURCE_SUFFIX));
+  const robot = lastFrom(v, t, (r) => isRobot(r) && !!r.data.tagPrice);
+  const label = lastFrom(v, t, isLabel);
   const robotWrong = !!robot?.r.data.flags?.includes("price_mismatch");
   const labelWrong = !!label?.r.data.flags?.includes("price_mismatch");
   if (!robotWrong && !labelWrong) return undefined;
@@ -469,7 +464,7 @@ function frontEndStatus(day: IndexedDay, t: number, args: ToolArgs): ToolResult 
     return out;
   };
   const staffed = staffedLaneCount(day);
-  const latest = zoneMetricAt(day, "front-end", t);
+  const latest = zoneMetricAt(day, FRONT(day), t);
   const laneTasks = tasksAt(day, t)
     .filter(({ latest }) => latest.data.kind === "open_lane")
     .slice(0, 5)
@@ -484,10 +479,11 @@ function frontEndStatus(day: IndexedDay, t: number, args: ToolArgs): ToolResult 
   const openLaneNow = openTask && stateWithTeam(openTask.latest.data.state, assigneeName(openTask.latest.data.assignedTo));
   // Another store's records may leave out a metric, and its layout may list no staffed lanes: say only what they give.
   const canJudge = m?.avgWaitSeconds !== undefined && staffed > 0;
-  const meets = canJudge && m!.avgWaitSeconds! >= openLaneSeconds(day) && (m?.openLanes ?? staffed) < staffed;
+  const threshold = openLaneSeconds(day);
+  const meets = canJudge && threshold !== undefined && m!.avgWaitSeconds! >= threshold && (m?.openLanes ?? staffed) < staffed;
   const reading = m && [m.openLanes !== undefined ? (staffed > 0 ? `${m.openLanes} of ${staffed} staffed lanes open` : `${m.openLanes} lanes open`) : undefined, m.queueLength !== undefined ? `${m.queueLength} in line` : undefined, m.avgWaitSeconds !== undefined ? `${m.avgWaitSeconds} s average wait` : undefined].filter(Boolean).join(", ");
-  const verdict = !canJudge
-    ? `The records don't give ${m?.avgWaitSeconds === undefined ? "the average wait" : "how many staffed lanes the store has"}, so the store's rule for opening another staffed lane can't be checked.`
+  const verdict = !canJudge || threshold === undefined
+    ? `The records don't give ${m?.avgWaitSeconds === undefined ? "the average wait" : staffed > 0 ? "the store's rule for opening another staffed lane" : "how many staffed lanes the store has"}, so the rule can't be checked.`
     : meets
       ? `That meets the store's rule for opening another staffed lane. ${openLaneNow ? `An open-lane task is ${openLaneNow.toLowerCase()}.` : "No open-lane task is open yet."}`
       : m?.openLanes === staffed
@@ -499,9 +495,9 @@ function frontEndStatus(day: IndexedDay, t: number, args: ToolArgs): ToolResult 
     staffedLanesInStore: staffed,
     selfCheckoutStations: selfCheckoutCount(day),
     now: latest && { record: latest.id, interval: intervalOf(day, latest), inLine: m?.queueLength, avgWaitSeconds: m?.avgWaitSeconds, openLanes: m?.openLanes, of: staffed, meetsOpenLaneRule: meets },
-    openLaneRule: ruleOf(day.profile, "open-lane")?.description ?? `The store's task system raises "Open another staffed lane" when the average wait at the staffed lanes reaches ${OPEN_LANE_WAIT_SECONDS / 60} minutes and at least one staffed lane is closed.`,
-    staffedLanes: series("front-end"),
-    selfCheckout: series("self-checkout"),
+    openLaneRule: ruleOf(day.profile, "open-lane")?.description ?? "The records don't give the store's rule for opening another staffed lane: it has no StoreProfile with one.",
+    staffedLanes: series(FRONT(day)),
+    selfCheckout: series(SCO(day)),
     openLaneTasks: laneTasks,
     routedTo: meets && !openTask ? routedTo(day, "open_lane") : undefined,
   };
@@ -640,7 +636,7 @@ export function decideTask(day: IndexedDay, t: number, kind: string, facing: str
     basedOn = (robot?.flagged ? robot.record : label?.record) ?? latest!.r.id;
   }
   const team = routeId(day, kind as ProposalKind, day.items.get(v.facing.gtin)?.department);
-  return { decision: "proposed", proposal: { kind: kind as ProposalKind, facing, title, assignedTo: team.id, team: team.name, basedOn } };
+  return { decision: "proposed", proposal: { kind: kind as ProposalKind, facing, title, assignedTo: team?.id ?? "", team: team?.name ?? "", basedOn } };
 }
 
 function proposeTask(day: IndexedDay, t: number, agent: AgentId, args: ToolArgs): ToolResult {
@@ -676,7 +672,7 @@ function saidBy(d: Disagreement, r: OissRecord<ShelfObservationData>): string {
 }
 
 /** Which kind of source the other side of a disagreement is, as a vendor category. */
-const sourceKind = (r: OissRecord<ShelfObservationData>) => (r.data.location.camera ? "shelf cameras" : r.source.endsWith(LABEL_SOURCE_SUFFIX) ? "electronic shelf labels" : observer(r));
+const sourceKind = (r: OissRecord<ShelfObservationData>) => (isCamera(r) ? "shelf cameras" : isLabel(r) ? "electronic shelf labels" : observer(r));
 
 function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
   const n = int(args.limit, 10);
@@ -689,7 +685,7 @@ function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolRe
     const d = g.latest;
     const v = day.facings[d.facing]!;
     // A disagreement stands until the robot passes the facing again and no longer disagrees about it.
-    const lastRobot = lastFrom(v, t, (r) => r.source.endsWith(ROBOT_SOURCE_SUFFIX));
+    const lastRobot = lastFrom(v, t, isRobot);
     const standing = !lastRobot || lastRobot.r.id === d.robot.id;
     counts[standing ? "standing" : "settled"]++;
     byKind[DISAGREEMENT_LABEL[d.kind]] = (byKind[DISAGREEMENT_LABEL[d.kind]] ?? 0) + 1;
@@ -789,11 +785,11 @@ export function storeCard(day: IndexedDay, t: number): StoreCard {
     const s = day.zoneSeries.get(zone);
     return s ? s.recs.slice(0, lastAtOrBefore(s.end, t) + 1) : [];
   };
-  const front = series("front-end");
-  const sco = series("self-checkout");
+  const front = series(FRONT(day));
+  const sco = series(SCO(day));
   const waits = front.map((r) => r.data.metrics.avgWaitSeconds ?? 0);
   const incidents = incidentsUpTo(day.incidents, t);
-  const disagreements = groupDisagreements(disagreementsUpTo(day, t)).filter((g) => lastFrom(day.facings[g.latest.facing]!, t, (r) => r.source.endsWith(ROBOT_SOURCE_SUFFIX))?.r.id === g.latest.robot.id).length;
+  const disagreements = groupDisagreements(disagreementsUpTo(day, t)).filter((g) => lastFrom(day.facings[g.latest.facing]!, t, (r) => isRobot(r))?.r.id === g.latest.robot.id).length;
   const latest = front.at(-1);
   return {
     storeNumber: day.layout.store.storeNumber,
@@ -826,7 +822,7 @@ function replenishmentTeams(day: IndexedDay, t: number, match: (d: TaskData) => 
   for (const { latest } of tasksAt(day, t)) {
     const d = latest.data;
     if (d.kind !== "replenish" || !match(d)) continue;
-    const team = assigneeName(d.assignedTo) || routedTo(day, "replenish", departmentAt(day, d.location.facing));
+    const team = assigneeName(d.assignedTo) || routedTo(day, "replenish", departmentAt(day, d.location.facing)) || "a team the records don't name";
     counts.set(team, (counts.get(team) ?? 0) + 1);
   }
   return [...counts]
@@ -875,8 +871,8 @@ const ROUTED: Partial<Record<keyof StoreCard, TaskData["kind"]>> = {
 function compareStores(day: IndexedDay, t: number, peers: PeerStore[] | undefined): ToolResult {
   if (!peers?.length) return { error: "The other stores' figures aren't available right now, so this store can't be compared with them." };
   const own = storeCard(day, t);
-  const front = zoneMetricAt(day, "front-end", t);
-  const sco = zoneMetricAt(day, "self-checkout", t);
+  const front = zoneMetricAt(day, FRONT(day), t);
+  const sco = zoneMetricAt(day, SCO(day), t);
   const records: Record<string, string> = {};
   if (front) records.latestFrontEndMetric = front.id;
   if (sco) records.latestSelfCheckoutMetric = sco.id;

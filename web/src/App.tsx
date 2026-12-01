@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyTheme, storedTheme, type Theme } from "./theme.ts";
 import type { FaultKind, Injection } from "@oiss/sim";
-import { arrivedCount, clock, clockOf, disagreementsUpTo, secondLookAt, faultSeen, groupDisagreements, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
+import { arrivedCount, clock, clockOf, disagreementsUpTo, secondLookAt, faultSeen, groupDisagreements, isLabel, isRobot, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
 import { assigneeName, checkoutName, duration, TASK_KIND, TASK_OUTCOME, TASK_STATE, observer, elapsed, flagDetail, flagName, humanize, itemNameAt, money, pct, STATUS_LABEL, summarize, timeOf, typeName, zoneName } from "./describe.ts";
 import { FloorPlan, type CheckoutIncidents, type Selection } from "./FloorPlan.tsx";
 import { Inspector } from "./Inspector.tsx";
@@ -13,10 +13,11 @@ import type { AnnotationData, AnyRecord, OissRecord, ShelfObservationData, Shelf
 import { Timeline } from "./Timeline.tsx";
 import { Tour, tourSeen } from "./Tour.tsx";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
-import { approveTask, type Approval } from "./approve.ts";
+import type { Approval } from "./approve.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import { visionModelName } from "./assistant/secondLookShared.ts";
-import { lookAtShelf, takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
+import { approveProposal, suggestedQuestions, takeLooks } from "./storeActions.ts";
+import { takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
 import type { Looker } from "./assistant/look.ts";
 import { crossCheckOf, crossCheckText } from "./crossCheck.ts";
 
@@ -90,7 +91,7 @@ function stillDisagrees(day: IndexedDay, d: Disagreement, t: number): boolean {
   const v = day.facings[d.facing]!;
   for (let i = v.obs.length - 1; i >= 0; i--) {
     if (v.times[i]! > t) continue;
-    if (v.obs[i]!.source.endsWith(ROBOT_SOURCE_SUFFIX)) return v.obs[i]!.id === d.robot.id;
+    if (isRobot(v.obs[i]!)) return v.obs[i]!.id === d.robot.id;
   }
   return false;
 }
@@ -438,7 +439,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     // Numbered after every look on this day so far, the agent's own still in flight included.
     const base = Math.max(lookSeq.current.get(key) ?? 0, looks.filter((l) => l.day === key).length);
     lookSeq.current.set(key, base + targets.length);
-    const outcomes = await Promise.all(targets.map((target, i) => lookAtShelf(day, target, at, base + i + 1)));
+    const outcomes = await takeLooks(day, targets, at, base + 1);
     const made = outcomes.flatMap((o) => (o.ok ? [{ day: key, annotation: o.annotation, ...(o.evidence ? { evidence: o.evidence } : {}) }] : []));
     if (made.length) setLooks((ls) => [...ls, ...made]);
     return outcomes;
@@ -596,7 +597,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     setPlaying(false);
     setBusy(true);
     try {
-      const { files, result } = await approveTask(day, t, p, simulateInBrowser);
+      const { files, result } = await approveProposal(day, t, p, simulateInBrowser);
       if (files) setDay(indexDay(files));
       return result;
     } finally {
@@ -627,7 +628,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     const item = day.items.get(v.facing.gtin);
     following = latest;
     related = v.obs.filter((_, i) => v.times[i]! <= t).reverse();
-    const label = related.find((r) => r.source.endsWith(LABEL_SOURCE_SUFFIX)) as OissRecord<ShelfObservationData> | undefined;
+    const label = related.find(isLabel) as OissRecord<ShelfObservationData> | undefined;
     const disputes = groupDisagreements(disagreementsUpTo(day, t).filter((d) => d.facing === selection.index));
     selectionCard = (
       <>
@@ -1136,7 +1137,7 @@ export function App({ start }: { start?: AppStart } = {}) {
                     {!pinnedRecord && following && <Inspector key={following.id} day={day} record={following} onInspect={inspect} following t={t} />}
                   </>
                 )}
-                {panel === "assistant" && <AssistantPanel day={day} t={t} onInspect={inspect} entries={chat} setEntries={setChat} onApprove={approve} looker={looker} />}
+                {panel === "assistant" && <AssistantPanel day={day} t={t} onInspect={inspect} entries={chat} setEntries={setChat} onApprove={approve} looker={looker} questions={suggestedQuestions(day)} />}
                 {panel === "story" && (
                   <>
                 <p className="note top">{storyNote(storyBeatsSoFar.length, live)}</p>

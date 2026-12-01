@@ -1,19 +1,15 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
-import { recordsQuestions } from "./assistant/agents.ts";
 import type { Looker } from "./assistant/look.ts";
-import { SECOND_LOOK_LIMITS } from "./assistant/secondLookShared.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import type { Approval } from "./approve.ts";
 import { clock, indexDay, secondsOf, type IndexedDay } from "./day.ts";
 import { summarize, typeName } from "./describe.ts";
-import { approveInExplorer } from "./explorerApprove.ts";
 import { fromDayFiles, readTexts, type ExplorerData, type LoadedText, type Unread } from "./explorerLoad.ts";
 import { Inspector } from "./Inspector.tsx";
-import { loadGoldenDay } from "./load.ts";
+import { loadGoldenDay, simulateInBrowser } from "./load.ts";
 import { RECORD_LISTS, type AnyRecord } from "./oiss.ts";
-import { lookAt } from "./secondLook.ts";
-import { shelfPicture } from "./shelfPicture.ts";
+import { approveProposal, simulated, suggestedQuestions, takeLooks } from "./storeActions.ts";
 import type { Problem } from "./recordCheck.ts";
 import { checkRecord } from "./schemas.ts";
 
@@ -81,24 +77,6 @@ function mediaMatcher(urls: Map<string, string>): (uri: string) => string | unde
     const hit = names.find((n) => n.endsWith(path) || path.endsWith(n)) ?? names.find((n) => n.split("/").pop() === path.split("/").pop());
     return hit ? urls.get(hit) : undefined;
   };
-}
-
-/** A loaded image as a JPEG data URL small enough for the vision model: at most 1280 pixels on its long side. */
-async function asJpeg(url: string): Promise<string> {
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-  for (const quality of [0.85, 0.7, 0.5]) {
-    const data = canvas.toDataURL("image/jpeg", quality);
-    // A data URL's base64 is about 4/3 of the bytes it holds.
-    if ((data.length * 3) / 4 < SECOND_LOOK_LIMITS.maxImageBytes * 0.9) return data;
-  }
-  throw new Error("The image is too large to send to the vision model.");
 }
 
 /** The latest record's time, rounded up to the minute: when a loaded day's agent looks by default. */
@@ -298,61 +276,53 @@ export function Explorer() {
       .finally(() => setBusy(null));
   };
 
-  // An approved proposal adds the Task record a store's task system would raise, and opens it.
-  // A look the records agent asks for reads the image an Evidence record points to: the frame the sample day's
-  // simulator draws, or the file loaded with the records. Its verdict is added to the records as an Annotation on
-  // the read that cites the image, so the read itself stands.
+  // Looks and approvals go through storeActions.ts, as in the demo: what they do depends only on whether the day
+  // is the simulator's (the sample day) or was loaded from files. A look's Annotation, and its fresh frame, are
+  // added to the records.
   const lookSeq = useRef(0);
   const looker: Looker = async (targets, at) => {
     if (!day || !data?.files) return targets.map((target) => ({ target, ok: false as const, error: "There is no store loaded." }));
-    const base = Math.max(lookSeq.current, data.records.filter((r) => /-look-\d{3}$/.test(r.id) && r.type === "oiss.ShelfObservation").length);
+    const base = Math.max(lookSeq.current, data.records.filter((r) => r.type === "oiss.Annotation" && /-look-\d{3}$/.test(r.id)).length);
     lookSeq.current = base + targets.length;
-    const outcomes = await Promise.all(
-      targets.map(async (target, i) => {
-        const ev = target.evidence ? day.evidence.get(target.evidence) : undefined;
-        if (!ev) return { target, ok: false as const, error: "That Evidence record isn't in the records." };
-        try {
-          let picture: { image: string; closeUp?: string };
-          if (day.files.origin !== "imported") {
-            const drawn = await shelfPicture(day.files, target.facing, secondsOf(day, ev.data.window.end));
-            if (!drawn) return { target, ok: false as const, error: "Couldn't draw the frame this Evidence record points to." };
-            picture = { image: drawn.url, closeUp: drawn.closeUp };
-          } else {
-            const media = mediaFor(ev.data.uri);
-            if (!media) return { target, ok: false as const, error: `The image ${ev.data.uri} wasn't loaded with the records, so there is nothing to look at.` };
-            picture = { image: await asJpeg(media) };
-          }
-          return await lookAt(day, target, at, base + i + 1, picture);
-        } catch (err) {
-          return { target, ok: false as const, error: err instanceof Error ? err.message : String(err) };
-        }
-      }),
-    );
-    const made = outcomes.flatMap((o) => (o.ok ? [o.annotation] : []));
-    if (made.length) {
-      const files = { ...data.files, records: { ...data.files.records, annotations: [...(data.files.records.annotations ?? []), ...made] } };
-      const issues = new Map(data.issues);
-      for (const r of made) {
-        const found = checkRecord(r);
-        if (found.length) issues.set(r.id, found);
-      }
-      setData({ ...data, files, records: [...data.records, ...made], issues });
-      setDay(indexDay(files));
-    }
+    const outcomes = await takeLooks(day, targets, at, base + 1, mediaFor);
+    addRecords(outcomes.flatMap((o) => (o.ok ? [o.annotation, ...(o.evidence ? [o.evidence] : [])] : [])));
     return outcomes;
   };
 
+  /** Adds records the page made, such as a look's Annotation or an approved Task, to the loaded day. */
+  const addRecords = (made: AnyRecord[]) => {
+    if (!made.length || !data?.files) return;
+    const r = { ...data.files.records } as Record<string, AnyRecord[] | unknown>;
+    for (const x of made) {
+      const list = RECORD_LISTS[x.type as keyof typeof RECORD_LISTS];
+      if (list) r[list] = [...((r[list] as AnyRecord[] | undefined) ?? []), x];
+    }
+    const files = { ...data.files, records: r as unknown as typeof data.files.records };
+    const issues = new Map(data.issues);
+    for (const x of made) {
+      const found = checkRecord(x);
+      if (found.length) issues.set(x.id, found);
+    }
+    setData({ ...data, files, records: [...data.records, ...made], issues });
+    setDay(indexDay(files));
+  };
+
+  // Approving works as in the demo: on the sample day, the simulated store's task system raises the task and the
+  // day plays again, so associates work it; on loaded records, the Task record is added.
   const approve = async (p: Proposal): Promise<Approval> => {
     if (!day || !data?.files) return { state: "rejected", reason: "There is no store loaded.", at: t };
-    const { record, result } = approveInExplorer(day, t, p);
+    const { files, record, result } = await approveProposal(day, t, p, simulateInBrowser);
     if (record) {
-      const files = { ...data.files, records: { ...data.files.records, tasks: [...(data.files.records.tasks ?? []), record] } };
-      const issues = new Map(data.issues);
-      const p2 = checkRecord(record);
-      if (p2.length) issues.set(record.id, p2);
-      setData({ ...data, files, records: [...data.records, record], issues });
-      setDay(indexDay(files));
+      addRecords([record]);
       setSelectedId(record.id);
+    }
+    if (files) {
+      // The day played again keeps the looks already taken on it.
+      const old = data.files.records;
+      const next = { ...files, records: { ...files.records, annotations: old.annotations, evidence: [...(files.records.evidence ?? []), ...(old.evidence ?? []).filter((x) => /-look-\d{3}$/.test(x.id))] } };
+      setData({ ...fromDayFiles(next, checkRecord), sources: data.sources, notes: data.notes });
+      setDay(indexDay(next));
+      if (result.state === "approved") setSelectedId(result.taskId);
     }
     return result;
   };
@@ -410,7 +380,7 @@ export function Explorer() {
     <main id="main-content" className="explorer">
       <div className="ex-head">
         <h1>OISS Explorer</h1>
-        <p className="lede">See what OISS records look like, without the demo's simulation. Load a day of records, list and inspect them, and ask the store about them, answered from the records alone.</p>
+        <p className="lede">See what OISS records look like. Load a day of records, list and inspect them, and ask the store about them, with the demo's assistant reading the records alone.</p>
       </div>
 
       <Loader onLoad={load} busy={busy} />
@@ -606,7 +576,7 @@ export function Explorer() {
                       The store as of <strong>{clock(t)}</strong>
                     </span>
                     <input type="range" min={0} max={24 * 3600 - 60} step={60} value={t} onChange={(e) => setT(Number(e.target.value))} />
-                    <span className="muted">The records agent reads only the records that arrived by then, and assumes nothing about the store they don't say. A task you approve is added to the records as a Task.</span>
+                    <span className="muted">The same assistant as the demo: its agents read only the records that arrived by then, and assume nothing about the store they don't say. {simulated(day) ? "This is the demo's simulated day, so a look takes a fresh frame and an approved task is worked in the simulated store, as in the demo." : "A look reads the images loaded with the records, and a task you approve is added to the records as a Task."}</span>
                   </label>
                   <AssistantPanel
                     day={day}
@@ -615,10 +585,9 @@ export function Explorer() {
                     entries={chat}
                     setEntries={setChat}
                     onApprove={approve}
-                    // The records agent knows only the loaded records: no district of other stores is simulated.
-                    loadPeers={noPeers}
-                    agent="records"
-                    questions={recordsQuestions(new Set(counts.map(([type]) => type)))}
+                    // The sample day's district is simulated as in the demo; loaded records have no other stores.
+                    loadPeers={simulated(day) ? undefined : noPeers}
+                    questions={suggestedQuestions(day)}
                     looker={looker}
                   />
                 </div>

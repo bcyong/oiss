@@ -71,7 +71,7 @@ export function referenceRecords(g: Ground, shelfObservations: OissRecord[], zon
         store,
         privacy: "operational",
         data: {
-          provenance: { system: "Demo Grocery item master", ...synthetic },
+          provenance: { system: "Demo Grocery item master", sourceKind: "item_master", ...synthetic },
           gtin: item.gtin,
           name: item.name,
           ...(brand ? { brand } : {}),
@@ -91,7 +91,7 @@ export function referenceRecords(g: Ground, shelfObservations: OissRecord[], zon
         store,
         privacy: "operational",
         data: {
-          provenance: { system: "Demo Grocery price file", ...synthetic },
+          provenance: { system: "Demo Grocery price file", sourceKind: "price_file", ...synthetic },
           window,
           gtin: item.gtin,
           priceType: kind,
@@ -123,7 +123,7 @@ export function referenceRecords(g: Ground, shelfObservations: OissRecord[], zon
       store,
       privacy: "operational",
       data: {
-        provenance: { system: "Demo Grocery store operations", ...synthetic },
+        provenance: { system: "Demo Grocery store operations", sourceKind: "store_operations", ...synthetic },
         hours: WEEKDAYS.map((day) => ({ day, open, close })),
         teams: [
           ...Object.entries(TEAM).map(([dept, id]) => team(id!, `${dept === "meat_and_seafood" ? "Meat" : dept[0]!.toUpperCase() + dept.slice(1)} team`, { departments: [dept], taskKinds: ["replenish", "go_back"] })),
@@ -228,7 +228,7 @@ export function referenceRecords(g: Ground, shelfObservations: OissRecord[], zon
           subject: gtin,
           store,
           privacy: "aggregate",
-          data: { provenance: { system: "Demo Grocery POS", ...synthetic }, window: { start: iso(h), end: iso(end) }, gtin, units, sales: { amount: round2(units * priceOf.get(gtin)!), currency: "USD" } },
+          data: { provenance: { system: "Demo Grocery POS", sourceKind: "point_of_sale", ...synthetic }, window: { start: iso(h), end: iso(end) }, gtin, units, sales: { amount: round2(units * priceOf.get(gtin)!), currency: "USD" } },
         }),
       );
   }
@@ -251,7 +251,7 @@ export function referenceRecords(g: Ground, shelfObservations: OissRecord[], zon
       store,
       privacy: "operational",
       data: {
-        provenance: { system: "Demo Grocery inventory", ...synthetic },
+        provenance: { system: "Demo Grocery inventory", sourceKind: "inventory", ...synthetic },
         gtin,
         onHand: { backroom: counts.get(gtin)! },
         ...(ordered.has(gtin) ? { onOrder: [{ units: casePack.get(gtin)! * 2, due: at(addDays(date, 1), "06:00:00") }] } : {}),

@@ -38,12 +38,13 @@ Data moves top to bottom, in five layers:
 
 ## Key features
 
-- **Store Operations Assistant.** A reference orchestrator that routes each question to one of five agents, each reading OISS through MCP:
+- **Store Operations Assistant.** A reference orchestrator that routes each question to one of six agents, each reading OISS through MCP, the same in the demo and the Explorer:
   - **Availability agent:** prioritizes replenishment by lost sales, and closes a task only when the next shelf check shows it fixed.
   - **Price and label agent:** fixes wrong shelf prices through the electronic shelf label or a task.
   - **Front-end agent:** opens a lane when a queue grows, and feeds queue trends to labor scheduling.
   - **Loss prevention agent:** ties a front-end exception to an anonymous shopper path, a missing item and the evidence, for a person to review.
   - **Store insights agent:** flags where two vendors disagree about the same shelf, compares the store with the other stores in its district, and measures display lift.
+  - **Records agent:** answers questions about the records themselves, such as what they cover, the store's hours, teams and rules, and what each feed covered.
 - **Fourteen record types.** What happened in a store, comments on it, and the reference data that says what the store is and how it runs, versioned as v0.3 and listed below, with namespaced extensions and vendor record types for anything else.
 - **Versions side by side.** Each record says which OISS version it follows, so one store can hold records from vendors that upgrade on different schedules. The demo store does: its loss prevention feed still sends v0.1.
 - **Adapters and validation.** One adapter per vendor export, a schema validator, and a mapping from ShelfObservation to a GS1 EPCIS 2.0 ObjectEvent.
@@ -52,7 +53,7 @@ Data moves top to bottom, in five layers:
 - **Access control.** Each record's privacy class limits what a reader sees, and guardrails check agent actions before they reach a store system.
 - **Traceability.** Every record carries its source system, model and version, a confidence and links to evidence, so every agent answer can cite where it came from.
 
-Today the spec, schemas, examples, validator, store simulator, the demo replay with its record inspector and task board, the first version of the Store Operations Assistant (five agents with read-only tools, in the demo's **Ask the store** tab), and a browsable spec are built; the rest arrives milestone by milestone, as the table under [What's here](#whats-here) shows.
+Today the spec, schemas, examples, validator, store simulator, the demo replay with its record inspector and task board, the first version of the Store Operations Assistant (six agents with read-only tools, in the **Ask the store** tab of both the demo and the Explorer), and a browsable spec are built; the rest arrives milestone by milestone, as the table under [What's here](#whats-here) shows.
 
 ## Record types
 

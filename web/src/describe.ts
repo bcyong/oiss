@@ -1,4 +1,4 @@
-import { clockOf, LABEL_SOURCE_SUFFIX, SECOND_LOOK_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, type IndexedDay } from "./day.ts";
+import { clockOf, sourceKindOf, type IndexedDay } from "./day.ts";
 import type { AnnotationData, AnyRecord, EvidenceData, FeedStatusData, InventoryData, ItemData, PriceData, SalesSummaryData, StoreProfileData, IncidentData, OissRecord, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, TaskKind, TaskOutcome, TaskState, ZoneMetricData } from "./oiss.ts";
 
 export const STATUS_LABEL: Record<ShelfStatus | "none", string> = {
@@ -226,9 +226,11 @@ export const timeOf = (day: IndexedDay, r: AnyRecord) => clockOf(day, r.time);
 
 /** Where a shelf observation came from, in a few words. */
 export function observer(r: { source: string; data: { location: { camera?: string } } }): string {
-  if (r.data.location.camera) return `shelf camera ${r.data.location.camera}`;
-  if (r.source.endsWith(ROBOT_SOURCE_SUFFIX)) return "the robot";
-  if (r.source.endsWith(LABEL_SOURCE_SUFFIX)) return "the shelf labels";
-  if (r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX)) return "the second look";
+  const kind = sourceKindOf(r);
+  if (kind === "shelf_camera") return r.data.location.camera ? `shelf camera ${r.data.location.camera}` : "a shelf camera";
+  if (kind === "shelf_robot") return "the robot";
+  if (kind === "shelf_label") return "the shelf labels";
+  if (kind === "vision_model") return "the second look";
+  if (kind === "associate_audit") return "an associate's audit";
   return r.source;
 }

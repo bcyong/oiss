@@ -226,6 +226,29 @@
         "saturday",
         "sunday"
       ]
+    },
+    "sourceKind": {
+      "description": "What kind of source produced a record. Open: a reader treats a kind it doesn't know as other.",
+      "enum": [
+        "shelf_robot",
+        "shelf_camera",
+        "shelf_label",
+        "associate_audit",
+        "people_counting",
+        "shopper_tracking",
+        "loss_prevention",
+        "vision_model",
+        "task_management",
+        "space_planning",
+        "item_master",
+        "price_file",
+        "point_of_sale",
+        "inventory",
+        "store_operations",
+        "integration",
+        "other"
+      ],
+      "x-oiss-vocabulary": "open"
     }
   }
 }

@@ -49,6 +49,8 @@ export interface Provenance {
   vendor?: string;
   model?: { name: string; version?: string };
   adapter?: { name: string; version: string };
+  /** What kind of source it is (OISS 0.3), such as shelf_robot or shelf_camera. */
+  sourceKind?: string;
   synthetic?: boolean;
 }
 

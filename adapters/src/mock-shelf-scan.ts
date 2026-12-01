@@ -132,7 +132,7 @@ export function adaptShelfScans(missions: MockShelfScanMission[], config: ShelfS
   const index = layoutIndex(config.layout);
   const levels = new Map<string, number>();
   for (const s of config.layout.shelves) levels.set(s.fixture, Math.max(levels.get(s.fixture) ?? 0, s.level + 1));
-  const provenance = { system: "Mock shelf-scanning robot", vendor: "Vendor A", model: { name: "shelf-detector", version: "0.1" }, adapter: ADAPTER, synthetic: true };
+  const provenance = { system: "Mock shelf-scanning robot", vendor: "Vendor A", sourceKind: "shelf_robot", model: { name: "shelf-detector", version: "0.1" }, adapter: ADAPTER, synthetic: true };
   const result: ShelfScanResult = { observations: [], evidence: [], rejected: [] };
   const nextId = idCounter(config.timezone);
   const made: { ms: number; facing: string; obs: Envelope<"oiss.ShelfObservation">; ev?: Envelope<"oiss.Evidence"> }[] = [];

@@ -54,10 +54,10 @@ const EVIDENCE_ROLES = ["store_manager", "department_manager"];
 const MODEL = { name: "store-sim", version: "0.1.0" };
 
 const PROV = {
-  planning: { system: "Demo Grocery space planning", synthetic: true },
-  shelfCams: { system: "Store shelf cameras (in-house)", model: { name: "shelf-vision", version: "0.3" }, synthetic: true },
-  counting: { system: "Mock people-counting system", vendor: "Vendor C", model: { name: "people-counter", version: "0.2" }, synthetic: true },
-  tracker: { system: "Mock multi-camera tracker", vendor: "Vendor C", model: { name: "mtmc-tracker", version: "0.2" }, synthetic: true },
+  planning: { system: "Demo Grocery space planning", sourceKind: "space_planning", synthetic: true },
+  shelfCams: { system: "Store shelf cameras (in-house)", sourceKind: "shelf_camera", model: { name: "shelf-vision", version: "0.3" }, synthetic: true },
+  counting: { system: "Mock people-counting system", vendor: "Vendor C", sourceKind: "people_counting", model: { name: "people-counter", version: "0.2" }, synthetic: true },
+  tracker: { system: "Mock multi-camera tracker", vendor: "Vendor C", sourceKind: "shopper_tracking", model: { name: "mtmc-tracker", version: "0.2" }, synthetic: true },
 } satisfies Record<string, Provenance>;
 
 /** Scan runs every two hours from 8 AM; each takes about 46 minutes. */

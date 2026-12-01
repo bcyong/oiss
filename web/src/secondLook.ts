@@ -1,6 +1,6 @@
 import type { SecondLookInput, SecondLookReply } from "./assistant/secondLookShared.ts";
 import { crossCheckFacing } from "./crossCheck.ts";
-import { SECOND_LOOK_EXTENSION, secondsOf, type Disagreement, type IndexedDay } from "./day.ts";
+import { isCamera, SECOND_LOOK_EXTENSION, secondsOf, type Disagreement, type IndexedDay } from "./day.ts";
 import type { LookOutcome, LookTarget } from "./assistant/look.ts";
 import type { DayFiles } from "./load.ts";
 import type { AnnotationData, EvidenceData, OissRecord, ShelfObservationData } from "./oiss.ts";
@@ -103,7 +103,7 @@ export function lookRecords(day: IndexedDay, o: LookRecordsInput): SecondLook {
   const reads = o.lookedAgainAt.map((id) => day.byId.get(id)).filter((r): r is OissRecord<ShelfObservationData> => r?.type === "oiss.ShelfObservation");
   const shelf = o.shelf ?? reads[0]?.data.location.shelf ?? v.statusObs.at(-1)?.data.location.shelf ?? "";
   const location = { zone: v.zone, fixture: v.fixture.id, shelf, facing: v.facing.id };
-  const provenance = { system: "Second look (in-house)", model: { name: o.reply.model }, synthetic: true };
+  const provenance = { system: "Second look (in-house)", sourceKind: "vision_model", model: { name: o.reply.model }, synthetic: true };
   const source = `urn:oiss:${store}:second-look`;
   const retain = new Date(Date.parse(`${files.date}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
   const envelope = { specversion: "1.0" as const, source, time, datacontenttype: "application/json", oissversion: "0.3", oissstore: store };
@@ -160,7 +160,7 @@ export async function takeSecondLook(day: IndexedDay, d: Disagreement, t: number
 /** The facing's newest shelf-camera report, for the camera a fresh frame of it comes from. */
 function cameraOf(day: IndexedDay, facing: number): string | undefined {
   const v = day.facings[facing]!;
-  for (let i = v.obs.length - 1; i >= 0; i--) if (v.obs[i]!.data.location.camera) return v.obs[i]!.data.location.camera;
+  for (let i = v.obs.length - 1; i >= 0; i--) if (isCamera(v.obs[i]!) && v.obs[i]!.data.location.camera) return v.obs[i]!.data.location.camera;
   return undefined;
 }
 
