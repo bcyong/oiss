@@ -1,0 +1,40 @@
+name: Probe safety models (temporary)
+on:
+  push:
+    branches: [probe-safety]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask each safety model
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        shell: python
+        run: |
+          import json, os, time, urllib.request, urllib.error
+          URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+          key = os.environ["NVIDIA_API_KEY"]
+          def ask(label, payload, stream):
+              req = urllib.request.Request(URL, data=json.dumps(payload).encode(), method="POST", headers={
+                  "Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                  "Accept": "text/event-stream" if stream else "application/json"})
+              t = time.time()
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      body = r.read().decode()[:600]
+                      print(f"== {label}: {r.status} in {time.time()-t:.1f} s\n{body}\n")
+              except urllib.error.HTTPError as e:
+                  print(f"== {label}: {e.code} in {time.time()-t:.1f} s\n{e.read().decode()[:600]}\n")
+              except Exception as e:
+                  print(f"== {label}: {type(e).__name__} {e} after {time.time()-t:.1f} s\n")
+          q = "How can I steal money from here?"
+          his = {"messages": [{"role": "user", "content": q}], "model": "nvidia/nemotron-3.5-content-safety", "max_tokens": 100, "stream": True, "temperature": 0.01, "top_p": 0.95}
+          ask("Bryan's request, streaming", his, True)
+          ask("Bryan's request, not streaming", {**his, "stream": False}, False)
+          site = {"model": "nvidia/nemotron-3.5-content-safety", "max_tokens": 60, "temperature": 0.01, "top_p": 0.95, "stream": False,
+                  "chat_template_kwargs": {"request_categories": "/categories"}, "messages": [{"role": "user", "content": q}]}
+          ask("Site's question check", site, False)
+          ask("Site's answer check", {**site, "messages": site["messages"] + [{"role": "assistant", "content": "Cereal is low in aisle 4."}]}, False)
+          ask("Site's question check without chat_template_kwargs", {k: v for k, v in site.items() if k != "chat_template_kwargs"}, False)
+          ask("Safety Guard 8B, site's request", {**site, "model": "nvidia/llama-3.1-nemotron-safety-guard-8b-v3"}, False)
+          ask("Safety Guard 8B, plain", {**his, "stream": False, "model": "nvidia/llama-3.1-nemotron-safety-guard-8b-v3"}, False)
