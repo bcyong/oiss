@@ -101,6 +101,15 @@ Every record points to a place in a single store model: store, department or zon
 | Evidence | The image, clip, or reading behind an observation or incident, with its retention rule | Any vision vendor |
 | Task | Work assigned to associates to fix an issue, and its outcome | Task management systems and AI agents |
 
+### Reference data agents need (proposed)
+
+The seven records say what happened in a store. An agent also needs to know what each product is and should cost, when the store is open, which team does what, what the store's own rules are, and whether a quiet feed means nothing happened or the feed was down. Without records for these, every consumer works them out on its own, and an agent built for one store's conventions misreads another's. OISS 0.3 would add them as new record types, an additive change:
+
+- **First, for any agent to work across stores:** Item (what a product is, by GTIN), Price (the price in effect, promotions included) and StoreProfile (opening hours, teams and what they cover, checkout capacity, and the store's operating rules as named thresholds).
+- **Next, to make agents more useful:** FeedStatus (what each source covered, and outages), SalesSummary (aggregate units and sales by item) and Inventory (on hand and on order).
+
+Transactions, baskets and anything about individual people stay out. The [reference data proposal](https://github.com/bcyong/oiss/blob/main/docs/rfc/reference-records.md) gives each record's purpose, fields and uses.
+
 ### Adapters
 
 A vendor, the retailer, or the community can write the adapter for a feed, and once written it serves every retailer that uses that vendor. Where an existing standard already fits, OISS uses it: shelf observations map to GS1 EPCIS events, camera metadata follows ONVIF, and records travel in the CloudEvents envelope.
@@ -211,6 +220,7 @@ The plan is for a neutral industry body to govern OISS.
 3. How much of a store's layout should be shared with vendors, and how should it be protected?
 4. Should shelf observations travel as native EPCIS events, or as OISS records with a published EPCIS mapping?
 5. How should conformance be tested and recognized, so retailers can trust a vendor's claim of OISS support?
+6. Are Item, Price and StoreProfile the right reference data to add first, and should Item and Price be set per store or per group of stores?
 
 ### Request for comment
 
