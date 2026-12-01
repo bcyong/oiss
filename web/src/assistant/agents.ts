@@ -5,9 +5,10 @@
  * from these definitions, so the key can only be used for this assistant.
  */
 
-export type AgentId = "availability" | "price_and_label" | "front_end" | "loss_prevention" | "store_insights";
+/** The demo's five agents, and the Explorer's records agent, which the router never offers. */
+export type AgentId = "availability" | "price_and_label" | "front_end" | "loss_prevention" | "store_insights" | "records";
 
-export type ToolName = "store_summary" | "shelf_gaps" | "find_item" | "store_tasks" | "shelf_tag_issues" | "front_end_status" | "zone_traffic" | "checkout_incidents" | "get_record" | "vendor_disagreements" | "compare_stores" | "stock_forecast" | "propose_task";
+export type ToolName = "store_summary" | "shelf_gaps" | "find_item" | "store_tasks" | "shelf_tag_issues" | "front_end_status" | "zone_traffic" | "checkout_incidents" | "get_record" | "vendor_disagreements" | "compare_stores" | "stock_forecast" | "propose_task" | "records_overview" | "find_records" | "latest_state" | "metric_series" | "layout_lookup" | "task_history";
 
 export interface ToolSpec {
   name: ToolName;
@@ -141,6 +142,79 @@ export const TOOLS: Record<ToolName, ToolSpec> = {
     description: "One OISS record by id, as it arrived, for details the other tools leave out. Restricted records (shopper paths, evidence) show only their envelope.",
     parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
   },
+  // ---- the Explorer's records agent: only what the OISS spec defines ----
+  records_overview: {
+    name: "records_overview",
+    description: "What the loaded records cover as of now: the store, record counts by type, the first and last record times, each source system and how many records it sent, OISS versions, and the StoreLayout's zones (id, name, kind) and how many fixtures, facings and cameras it has.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  find_records: {
+    name: "find_records",
+    description: "Records that have arrived by now, newest first, filtered by any of: type (ShelfObservation, ZoneMetric, ShopperPath, Incident, Evidence, Task), location (zone, fixture, shelf, facing, camera ids), source (part of a source system's name), a field value (status, state, kind, incidentType) and a time window (since, until, like 13:00). Gives the total and the newest rows with their key fields.",
+    parameters: {
+      type: "object",
+      properties: {
+        type: { type: "string" },
+        zone: { type: "string", description: "A zone id from the StoreLayout." },
+        fixture: { type: "string", description: "A fixture id." },
+        facing: { type: "string", description: "A facing id." },
+        shelf: { type: "string" },
+        camera: { type: "string" },
+        source: { type: "string" },
+        status: { type: "string", description: "A ShelfObservation's status (in_stock, low_stock, out_of_stock, unknown) or an Incident's status." },
+        state: { type: "string", description: "A Task's state (open, assigned, in_progress, done, verified, cancelled)." },
+        kind: { type: "string", description: "A Task's kind." },
+        incidentType: { type: "string" },
+        since: { type: "string", description: "A time of day, like 9:30 or 13:00." },
+        until: { type: "string" },
+        limit,
+      },
+      additionalProperties: false,
+    },
+  },
+  latest_state: {
+    name: "latest_state",
+    description: "The latest state as of now: of each facing (its latest ShelfObservation with a status, with counts by status and how many facings were never read), each zone (its latest ZoneMetric), each task (latest record by subject, counts by state) or each incident (counts by status). Optionally only one zone, or one status or state.",
+    parameters: {
+      type: "object",
+      properties: { of: { type: "string", enum: ["facing", "zone", "task", "incident"] }, zone: { type: "string" }, status: { type: "string", description: "Only this status, or for tasks this state; open means open, assigned or in progress." }, limit },
+      required: ["of"],
+      additionalProperties: false,
+    },
+  },
+  metric_series: {
+    name: "metric_series",
+    description: "A zone's ZoneMetrics over time: every metric they report (or only the one named), its minimum, maximum, mean and latest over the window, and the latest rows. A metric the records leave out is said to be not given.",
+    parameters: { type: "object", properties: { zone: { type: "string" }, metric: { type: "string" }, since: { type: "string" }, until: { type: "string" }, limit }, required: ["zone"], additionalProperties: false },
+  },
+  layout_lookup: {
+    name: "layout_lookup",
+    description: "The StoreLayout: zones (id, name, kind), fixtures (id, kind, zone) and facings (id, shelf, fixture, zone, GTIN, item name when an item master is loaded), filtered by zone, kind or a text query on ids, GTINs and item names.",
+    parameters: { type: "object", properties: { zone: { type: "string" }, kind: { type: "string" }, query: { type: "string" }, limit }, additionalProperties: false },
+  },
+  task_history: {
+    name: "task_history",
+    description: "Every record of one task, oldest first: how its state changed, who it was assigned to and how it ended. Give its subject, or the id of any of its records.",
+    parameters: { type: "object", properties: { subject: { type: "string" }, id: { type: "string" } }, additionalProperties: false },
+  },
+};
+
+/** The records agent's propose_task: any Task kind the spec lists, at a facing, fixture or zone, with the record that shows why. */
+const RECORDS_PROPOSE: ToolSpec = {
+  name: "propose_task",
+  description: "Propose a store task for a person to approve: its kind, where (a facing, fixture or zone), and basedOn, the id of a record that shows the work is needed. The page checks it against the records and shows it with an Approve button; approving adds a Task record. It is turned down if a task of that kind is already open there.",
+  parameters: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["replenish", "recover", "fix_shelf_tag", "go_back", "open_lane", "review_exception", "cleanup", "other"] },
+      zone: { type: "string", description: "A zone id from the StoreLayout." },
+        fixture: { type: "string", description: "A fixture id." },
+        facing: { type: "string", description: "A facing id." },
+      basedOn: { type: "string", description: "The id of the record that shows the work is needed." },
+    },
+    required: ["kind", "basedOn"],
+    additionalProperties: false,
+  },
 };
 
 export const AGENTS: Record<AgentId, AgentSpec> = {
@@ -190,13 +264,23 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     rules:
       "Other stores' figures come from their own records, which stay at those stores: cite this store's record ids, and for another store's figure name the store instead. Never say why one store differs from another unless a record says why; say what the figures point to and who could find out.",
   },
+  records: {
+    id: "records",
+    name: "Records agent",
+    handles: "",
+    role: "You answer questions about a store from its OISS records alone, for someone learning what the records say.",
+    tools: ["records_overview", "find_records", "get_record", "latest_state", "metric_series", "layout_lookup", "task_history", "propose_task"],
+    start: [{ name: "records_overview", args: {} }],
+  },
 };
 
 export const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
+/** The agents the router picks from: the demo's five. The records agent is asked directly, in the Explorer. */
+export const ROUTED_AGENT_IDS = AGENT_IDS.filter((id) => id !== "records");
 
 /** The router's instructions: pick one agent, answer with its id alone. */
 export function routerPrompt(): string {
-  const lines = AGENT_IDS.map((id) => `- ${id}: ${AGENTS[id].handles}`);
+  const lines = ROUTED_AGENT_IDS.map((id) => `- ${id}: ${AGENTS[id].handles}`);
   return [
     "You route a retail store manager's question to one agent of the Store Operations Assistant.",
     "Agents:",
@@ -205,8 +289,39 @@ export function routerPrompt(): string {
   ].join("\n");
 }
 
+/**
+ * The records agent's instructions. It knows OISS, not any particular store: what each record type means and how
+ * records link, and nothing about a store's hours, staffing, rules, teams or vendors that its records don't give.
+ */
+export function recordsPrompt(store: string, now: string): string {
+  return [
+    `You answer questions about the store ${store} from its OISS (Open Intelligent Store Specification) records. Your reader wants to know what the records say.`,
+    `It is ${now} at the store. You know only the records that arrived by then, through your tools. Call tools before you answer; never guess a number, item, place or time.`,
+    "OISS record types: StoreLayout (zones, fixtures, shelves, facings and cameras), ShelfObservation (what a source saw at a facing: status, fill level, flags, tag price), ZoneMetric (counts and times for a zone over an interval), ShopperPath (an anonymous path), Incident (an exception for a person to review), Evidence (where an image or clip is kept and who may see it), Task (store work; each change to a task is a new record with the same subject). Records link by subject, basedOn and evidence ids.",
+    "Answer in at most 120 words: lead with the answer, then a few short bullet points if they help. Cite every fact with the id of the record it came from, copied exactly from a tool result, in square brackets. Only cite ids your tools returned.",
+    "Assume nothing the records don't give: no opening hours, staffing, thresholds or rules, teams, vendors, departments or other stores. When a record type, metric or field you would need isn't in the records, say the records don't give it and what would answer the question; never read something missing as zero, none or fine.",
+    "Your tools work out counts, latest states and statistics; use them as given and never work out a figure yourself. A tool's rows are only some of the matches: say something about all of them only from the tool's totals.",
+    "Shopper paths and evidence are restricted: never describe a shopper, and never suggest acting toward one.",
+    "When a record shows work is needed that no open task covers, you may propose a task with propose_task, at most three, giving the record that shows why. The page shows each proposal with an Approve button and any the rules turned down, so don't list them again. Never say you raised a task.",
+    "If your tools can't answer, say so plainly.",
+  ].join("\n");
+}
+
+/** Questions a visitor can tap in the Explorer, for the record types that were loaded. */
+export function recordsQuestions(types: Set<string>): string[] {
+  const q = ["What do these records cover?"];
+  if (types.has("oiss.ShelfObservation")) q.push("Which facings are out of stock right now?");
+  if (types.has("oiss.ZoneMetric")) q.push("How busy has each zone been?");
+  if (types.has("oiss.Task")) q.push("Which tasks are still open?");
+  if (types.has("oiss.Incident")) q.push("Which incidents haven't been reviewed yet?");
+  if (types.has("oiss.Evidence")) q.push("What evidence backs the latest records?");
+  if (types.has("oiss.ShopperPath")) q.push("Where were shopper paths recorded?");
+  return q;
+}
+
 /** One agent's instructions. The time is the demo's playback time, which is "now" for the store. */
 export function agentPrompt(id: AgentId, store: string, now: string): string {
+  if (id === "records") return recordsPrompt(store, now);
   const a = AGENTS[id];
   return [
     `You are the ${a.name} of the Store Operations Assistant for ${store}, a grocery store. ${a.role}`,
@@ -229,13 +344,13 @@ export function agentPrompt(id: AgentId, store: string, now: string): string {
 
 /** The OpenAI-style tool definitions for one agent. */
 export function toolsFor(id: AgentId): { type: "function"; function: ToolSpec }[] {
-  return AGENTS[id].tools.map((name) => ({ type: "function" as const, function: TOOLS[name] }));
+  return AGENTS[id].tools.map((name) => ({ type: "function" as const, function: id === "records" && name === "propose_task" ? RECORDS_PROPOSE : TOOLS[name] }));
 }
 
 /** Picks an agent from the router's reply, or by keyword when the reply can't be read. */
 export function parseRoute(reply: string, question: string): AgentId {
   const m = /"agent"\s*:\s*"([a-z_]+)"/.exec(reply) ?? /\b(availability|price_and_label|front_end|loss_prevention|store_insights)\b/.exec(reply);
-  if (m && (AGENT_IDS as string[]).includes(m[1]!)) return m[1] as AgentId;
+  if (m && (ROUTED_AGENT_IDS as string[]).includes(m[1]!)) return m[1] as AgentId;
   const q = question.toLowerCase();
   if (/(disagree|conflict|vendors\b|sources? (say|report)|other stores?|district|compare|benchmark|rank)/.test(q)) return "store_insights";
   if (/(price|tag|label|sign|\$)/.test(q)) return "price_and_label";

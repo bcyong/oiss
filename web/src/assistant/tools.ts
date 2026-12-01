@@ -2,10 +2,11 @@ import { crossCheckOf } from "../crossCheck.ts";
 import { disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
 import { assigneeName, checkoutName, INCIDENT_LABEL, INCIDENT_STATUS, money, observer, STATUS_LABEL, TASK_KIND, TASK_OUTCOME, TASK_STATE, zoneName } from "../describe.ts";
 import { OPEN_LANE_WAIT_SECONDS, routeTask } from "@oiss/sim";
-import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskData } from "../oiss.ts";
+import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind } from "../oiss.ts";
 import { effectivePrivacy } from "../versions.ts";
 import { AGENTS, type AgentId, type ToolName } from "./agents.ts";
 import type { ForecastRun } from "./forecast.ts";
+import { runRecordTool } from "./recordTools.ts";
 
 /**
  * The assistant's tools. Each one reads the day's OISS records as they stood at time t, the demo's
@@ -542,8 +543,11 @@ export type ProposalKind = "replenish" | "go_back" | "fix_shelf_tag";
 export const PROPOSAL_KINDS: Partial<Record<AgentId, ProposalKind[]>> = { availability: ["replenish", "go_back"], price_and_label: ["fix_shelf_tag"] };
 
 export interface Proposal {
-  kind: ProposalKind;
+  /** One of the demo's kinds for its agents; any kind the spec lists for the Explorer's records agent. */
+  kind: TaskKind;
   facing: string;
+  /** Where the task is, for a proposal that isn't for one facing (the records agent's may be for a fixture or zone). */
+  location?: TaskData["location"];
   title: string;
   /** Team id, such as team:dairy, and its name. */
   assignedTo: string;
@@ -604,7 +608,7 @@ function proposeTask(day: IndexedDay, t: number, agent: AgentId, args: ToolArgs)
   return { decision: "proposed", proposal: { ...d.proposal, reason }, answer: `Proposed "${d.proposal.title}" for ${d.proposal.team}. It waits for the store manager to approve it on this page; nothing is raised until then.` };
 }
 
-function getRecord(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
+export function getRecord(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
   const id = str(args.id);
   const r = day.byId.get(id) as AnyRecord | undefined;
   if (!r || secondsOf(day, r.time) > t) return { error: `No record ${id} has arrived by ${clock(t)}.` };
@@ -957,7 +961,8 @@ function stockForecast(day: IndexedDay, t: number, args: ToolArgs, run: Forecast
   };
 }
 
-const RUN: Record<ToolName, (day: IndexedDay, t: number, args: ToolArgs, ctx: ToolContext) => ToolResult> = {
+// The demo's tools; the records agent's are in recordTools.ts.
+const RUN: Partial<Record<ToolName, (day: IndexedDay, t: number, args: ToolArgs, ctx: ToolContext) => ToolResult>> = {
   store_summary: (day, t) => storeSummary(day, t),
   shelf_gaps: shelfGaps,
   find_item: findItem,
@@ -977,8 +982,12 @@ const RUN: Record<ToolName, (day: IndexedDay, t: number, args: ToolArgs, ctx: To
 export function runTool(day: IndexedDay, t: number, agent: AgentId, name: string, args: ToolArgs, ctx: ToolContext = {}): ToolResult {
   if (!(AGENTS[agent].tools as string[]).includes(name)) return { error: `The ${AGENTS[agent].name} has no tool named ${name}.` };
   try {
+    // The Explorer's records agent has tools of its own, built only on what the spec defines.
+    if (agent === "records") return runRecordTool(day, t, name, args ?? {});
     if (name === "propose_task") return proposeTask(day, t, agent, args ?? {});
-    return RUN[name as ToolName](day, t, args ?? {}, ctx);
+    const run = RUN[name as ToolName];
+    if (!run) return { error: `The ${AGENTS[agent].name} has no tool named ${name}.` };
+    return run(day, t, args ?? {}, ctx);
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }

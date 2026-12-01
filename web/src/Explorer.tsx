@@ -1,5 +1,6 @@
 import { Component, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
+import { recordsQuestions } from "./assistant/agents.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import type { Approval } from "./approve.ts";
 import { clock, indexDay, secondsOf, type IndexedDay } from "./day.ts";
@@ -13,10 +14,11 @@ import type { AnyRecord } from "./oiss.ts";
 /**
  * The OISS Explorer: OISS records on their own, without the demo's simulation. Load the sample day, a day folder
  * of OISS records from any producer, or records pasted or dropped on their own; list them by type, find one,
- * inspect it field by field or as JSON, and ask the store about them with the same agents the demo uses.
+ * inspect it field by field or as JSON, and ask the store about them, answered from the records alone.
  */
 
 const PAGE = 200;
+const noPeers = () => Promise.resolve([]);
 const READABLE = /\.(json|jsonl|ndjson)$/i;
 /** The record types in the order the spec lists them; any other type follows. */
 const TYPE_ORDER = ["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task"];
@@ -229,7 +231,7 @@ export function Explorer() {
     <main id="main-content" className="explorer">
       <div className="ex-head">
         <h1>OISS Explorer</h1>
-        <p className="lede">See what OISS records look like, without the demo's simulation. Load a day of records, list and inspect them, and ask the store about them with the same agents the demo uses.</p>
+        <p className="lede">See what OISS records look like, without the demo's simulation. Load a day of records, list and inspect them, and ask the store about them, answered from the records alone.</p>
       </div>
 
       <Loader onLoad={load} busy={busy} />
@@ -343,7 +345,7 @@ export function Explorer() {
                       The store as of <strong>{clock(t)}</strong>
                     </span>
                     <input type="range" min={0} max={24 * 3600 - 60} step={60} value={t} onChange={(e) => setT(Number(e.target.value))} />
-                    <span className="muted">The agents read only the records that arrived by then. A task you approve is added to the records as a Task.</span>
+                    <span className="muted">The records agent reads only the records that arrived by then, and assumes nothing about the store they don't say. A task you approve is added to the records as a Task.</span>
                   </label>
                   <AssistantPanel
                     day={day}
@@ -352,8 +354,10 @@ export function Explorer() {
                     entries={chat}
                     setEntries={setChat}
                     onApprove={approve}
-                    // Only the sample day has a district to compare with: the demo simulates its other stores.
-                    loadPeers={day.files.origin === "golden" ? undefined : () => Promise.resolve([])}
+                    // The records agent knows only the loaded records: no district of other stores is simulated.
+                    loadPeers={noPeers}
+                    agent="records"
+                    questions={recordsQuestions(new Set(counts.map(([type]) => type)))}
                   />
                 </div>
               ) : (

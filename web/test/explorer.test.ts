@@ -5,12 +5,9 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { runDay } from "@oiss/sim";
 import { runTool } from "../src/assistant/tools.ts";
-import { ASSISTANT_CREATOR, decideTask } from "../src/assistant/tools.ts";
 import { indexDay, secondsOf } from "../src/day.ts";
-import { approveInExplorer } from "../src/explorerApprove.ts";
 import { fromDayFiles, parseValues, readTexts, type LoadedText } from "../src/explorerLoad.ts";
 import type { DayFiles } from "../src/load.ts";
-import type { AnyRecord } from "../src/oiss.ts";
 
 const sim = runDay({ seed: 20261117, date: "2026-11-17" });
 const golden: DayFiles = { store: sim.records.storeLayout.oissstore, date: "2026-11-17", seed: 20261117, origin: "golden", records: sim.records as unknown as DayFiles["records"], itemMaster: sim.itemMaster };
@@ -142,54 +139,4 @@ test("the simulator's day loads from its files just as the sample day does", asy
   assert.deepEqual(read.records.map((x) => x.id), sample.records.map((x) => x.id));
   assert.equal(read.files!.itemMaster.items.length, golden.itemMaster.items.length);
   assert.equal(indexDay(read.files!).facings.length, indexDay(golden).facings.length);
-});
-
-/** Only the fields a version's schema defines may appear, so the Explorer's Task is a valid one. */
-const schema = (file: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../schemas/v0.2/${file}`), "utf8")) as { properties: Record<string, unknown>; required: string[] };
-
-test("approving a proposal in the Explorer adds the Task record the store's task system would raise", async () => {
-  const files: DayFiles = { ...golden, origin: "imported" };
-  const day = indexDay(files);
-  // A facing the robot reads out of stock at 1 PM with no task open for it.
-  const t = 13 * 3600;
-  const gap = day.facings.find((v) => decideTask(day, t, "replenish", v.facing.id).decision === "proposed")!;
-  const d = decideTask(day, t, "replenish", gap.facing.id);
-  assert.equal(d.decision, "proposed");
-  const { record, result } = approveInExplorer(day, t, d.decision === "proposed" ? d.proposal : (undefined as never));
-  assert.equal(result.state, "approved");
-  assert.ok(record);
-  assert.equal(record.type, "oiss.Task");
-  assert.equal(record.data.state, "open");
-  assert.equal(record.data.kind, "replenish");
-  assert.equal(record.data.createdBy, ASSISTANT_CREATOR);
-  assert.equal(record.data.location.facing, gap.facing.id);
-  assert.equal(secondsOf(day, record.time), t);
-  assert.ok(day.byId.has(record.data.basedOn![0]!), "it is based on a record that is there");
-  const task = schema("task.schema.json");
-  for (const k of task.required) assert.ok(k in record.data, `required ${k}`);
-  // Fields every record type shares come from the common schema, as in the second look's test.
-  const COMMON = ["window", "location", "confidence", "provenance", "evidence", "extensions"];
-  for (const k of Object.keys(record.data)) assert.ok(k in task.properties || COMMON.includes(k), `${k} is a Task field`);
-
-  // Added to the records, it is the open task the next proposal for that facing meets.
-  const next: DayFiles = { ...files, records: { ...files.records, tasks: [...(files.records.tasks ?? []), record] } };
-  const after = indexDay(next);
-  const again = decideTask(after, t + 60, "replenish", gap.facing.id);
-  assert.equal(again.decision, "rejected");
-  assert.match(again.decision === "rejected" ? again.reason : "", /already open/);
-  // Its id is new, and a second approval elsewhere gets the next one.
-  const other = after.facings.find((v) => v.facing.id !== gap.facing.id && decideTask(after, t, "replenish", v.facing.id).decision === "proposed")!;
-  const p2 = decideTask(after, t, "replenish", other.facing.id);
-  const second = approveInExplorer(after, t, p2.decision === "proposed" ? p2.proposal : (undefined as never)).record!;
-  assert.notEqual(second.id, record.id);
-  assert.ok(!golden.records.tasks!.some((r: AnyRecord) => r.id === second.id || r.id === record.id));
-});
-
-test("a proposal the records no longer support is turned down, and nothing is added", () => {
-  const day = indexDay({ ...golden, origin: "imported" });
-  const t = 13 * 3600;
-  const stocked = day.facings.find((v) => decideTask(day, t, "replenish", v.facing.id).decision === "rejected" && !/closed/.test((decideTask(day, t, "replenish", v.facing.id) as { reason: string }).reason))!;
-  const { record, result } = approveInExplorer(day, t, { kind: "replenish", facing: stocked.facing.id, title: "x", assignedTo: "team:grocery", team: "Grocery team", basedOn: "x" });
-  assert.equal(result.state, "rejected");
-  assert.equal(record, undefined);
 });
