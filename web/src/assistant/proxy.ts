@@ -36,10 +36,11 @@ export const SAFETY_MODEL = "nvidia/nemotron-3.5-content-safety";
 export const SAFETY_FALLBACK_MODEL = "nvidia/llama-3.1-nemotron-safety-guard-8b-v3";
 
 /**
- * How long each part of one step may take. Netlify ends a synchronous function after 60 seconds, so a step
- * plans to finish inside 55. Nemotron 3 Ultra writing a full answer over the agent's tool results often takes
- * 25 to 35 seconds, so the answering model gets up to 38; if it runs past that, the small, fast model answers
- * the same step with the time that's left, and the safety check gets what remains after that.
+ * How long each part of one step may take. These are the site's own limits; the one it can't change is
+ * Netlify's, which ends a synchronous function after 60 seconds, so a step plans to finish inside 57.
+ * Nemotron 3 Ultra writing a full answer over the agent's tool results often takes 25 to 35 seconds, so the
+ * answering model gets up to 48; if it runs past that, the small, fast model answers the same step with the
+ * time that's left, and the safety check gets what remains after that.
  */
 export interface Timing {
   /** The whole step, from the request arriving to the reply leaving. */
@@ -55,7 +56,7 @@ export interface Timing {
   /** The safety check gets at most this long; past it, the step goes on marked as not checked. */
   safetyMs: number;
 }
-export const TIMING: Timing = { stepBudgetMs: 55_000, routeMs: 20_000, answerMs: 38_000, minFallbackMs: 8_000, safetyReserveMs: 5_000, safetyMs: 8_000 };
+export const TIMING: Timing = { stepBudgetMs: 57_000, routeMs: 40_000, answerMs: 48_000, minFallbackMs: 6_000, safetyReserveMs: 3_000, safetyMs: 10_000 };
 
 export type StepRequest =
   | { step: "route"; question: string }

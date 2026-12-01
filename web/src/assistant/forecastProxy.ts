@@ -20,7 +20,8 @@ export const KUMO_URL = "https://ai.api.nvidia.com/v1/structured-data/nvidia/kum
 export const KUMO_MODEL = "kumo-relational";
 /** As NVIDIA's catalog names it, for the page to show. */
 export const KUMO_MODEL_ID = "nvidia/kumo-relational";
-const UPSTREAM_TIMEOUT_MS = 25_000;
+/** The site's own limit on Kumo's answer, inside Netlify's 60 seconds for a function. Kumo usually answers in 3 or 4. */
+const UPSTREAM_TIMEOUT_MS = 55_000;
 const MAX_BODY_BYTES = 1_500_000;
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
