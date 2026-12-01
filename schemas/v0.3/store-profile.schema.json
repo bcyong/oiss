@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/store-profile.schema.json",
+  "title": "OISS v0.3 StoreProfile data",
+  "description": "How the store runs: opening hours, the teams tasks go to and what each covers, checkout capacity, and the store's operating rules as named thresholds. subject is the store id, the same as oissstore; a change is a new record with the same subject. Kept apart from StoreLayout because store operations owns it, not space planning, and it changes more often.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "defs.schema.json#/$defs/common"
+    }
+  ],
+  "properties": {
+    "hours": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "$ref": "vocab.schema.json#/$defs/weekday"
+          },
+          "open": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "A time of day at the store, HH:MM, 00:00 to 24:00."
+          },
+          "close": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "A time of day at the store, HH:MM, 00:00 to 24:00."
+          }
+        },
+        "required": [
+          "day",
+          "open",
+          "close"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Regular opening hours, one entry per day open. A day not listed is closed."
+    },
+    "exceptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "open": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "A time of day at the store, HH:MM, 00:00 to 24:00."
+          },
+          "close": {
+            "type": "string",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^24:00$",
+            "description": "A time of day at the store, HH:MM, 00:00 to 24:00."
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Dates that differ from the regular hours, such as a holiday."
+    },
+    "teams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "defs.schema.json#/$defs/id",
+            "description": "The value Task assignedTo uses for this team."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true,
+            "description": "Item departments it covers."
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "$ref": "defs.schema.json#/$defs/id"
+            },
+            "uniqueItems": true,
+            "description": "Zones it covers."
+          },
+          "taskKinds": {
+            "type": "array",
+            "items": {
+              "$ref": "vocab.schema.json#/$defs/taskKind"
+            },
+            "uniqueItems": true,
+            "description": "Task kinds it takes."
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "description": "The teams tasks go to, never named associates."
+    },
+    "checkout": {
+      "type": "object",
+      "properties": {
+        "staffedLanes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selfCheckoutStations": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "defs.schema.json#/$defs/id"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The rule in words, for an agent to quote."
+          },
+          "metric": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What it reads, such as a ZoneMetric field (avgWaitSeconds) or a count."
+          },
+          "comparator": {
+            "enum": [
+              ">=",
+              ">",
+              "<=",
+              "<",
+              "="
+            ]
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "metric",
+          "comparator",
+          "threshold"
+        ],
+        "additionalProperties": false
+      },
+      "description": "The store's operating rules as named thresholds."
+    }
+  },
+  "required": [
+    "provenance",
+    "hours"
+  ],
+  "unevaluatedProperties": false
+}

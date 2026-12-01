@@ -1,6 +1,6 @@
 import { clock, lastAtOrBefore, secondsOf, type IndexedDay } from "../day.ts";
 import { TASK_KIND, typeName } from "../describe.ts";
-import type { AnyRecord, EvidenceData, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind, ZoneMetricData } from "../oiss.ts";
+import { RECORD_LISTS, type AnyRecord, type EvidenceData, type IncidentData, type OissRecord, type ShelfObservationData, type TaskData, type TaskKind, type ZoneMetricData } from "../oiss.ts";
 import { MAX_LOOKS, type LookTarget } from "./look.ts";
 import { visionModelName } from "./secondLookShared.ts";
 import { getRecord, type Proposal, type ToolArgs, type ToolContext, type ToolResult } from "./tools.ts";
@@ -12,7 +12,7 @@ import { getRecord, type Proposal, type ToolArgs, type ToolContext, type ToolRes
  * other stores. A figure the records don't give is reported as not given, never as zero.
  */
 
-const TYPES = ["StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task", "Annotation"];
+const TYPES = ["StoreLayout", ...Object.keys(RECORD_LISTS).map((t) => t.replace(/^oiss\./, ""))];
 /** The Task kinds the spec's vocabulary lists. */
 export const SPEC_TASK_KINDS: TaskKind[] = ["replenish", "recover", "fix_shelf_tag", "go_back", "open_lane", "review_exception", "cleanup", "other"];
 const OPEN_TASK = new Set(["open", "assigned", "in_progress"]);

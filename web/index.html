@@ -126,7 +126,7 @@
                     <li><strong>Store Insights Agent:</strong> flags where two vendors disagree about the same shelf and which facings to check, with what a second look by NVIDIA Nemotron 3 Nano Omni found, which source it agrees with and whether the facing's other records back it up, and compares the store with the other stores in its district on availability, shelf tag accuracy, checkout waits and exceptions. <span class="planned">Planned</span> Measuring display lift, once sales records are in the spec.</li>
                   </ul>
                 </li>
-                <li><strong>Eight Record Types:</strong> StoreLayout, ShelfObservation, ZoneMetric, ShopperPath, Incident, Evidence, Task and Annotation, versioned together as v0.3, with namespaced extensions for anything else. An Annotation comments on records that already exist, such as a second look at a shelf read, without changing what they say</li>
+                <li><strong>Fourteen Record Types:</strong> what happened in the store (StoreLayout, ShelfObservation, ZoneMetric, ShopperPath, Incident, Evidence and Task), Annotation, which comments on records that already exist without changing what they say, and reference records that say what the store is and how it runs (Item, Price, StoreProfile, FeedStatus, SalesSummary and Inventory), versioned together as v0.3, with namespaced extensions for anything else</li>
                 <li><strong>Adapters and Validation:</strong> one adapter per vendor export, the <code>oiss-validate</code> schema validator, and a mapping from ShelfObservation to a GS1 EPCIS 2.0 ObjectEvent</li>
                 <li><strong>Storage and Query:</strong> current state and history for every record, held in the browser in the demo. <span class="planned">Planned</span> A query API over a database, and an evidence store that enforces retention.</li>
                 <li><strong>Agent Access:</strong> <span class="planned">Planned</span> an MCP server with tools such as out-of-stocks since a time, zone status, open incidents and create task</li>
@@ -146,6 +146,12 @@
                   <tr><td>Evidence</td><td>A clip or image reference with time range, camera, retention and access roles</td></tr>
                   <tr><td>Task</td><td>A store task, such as replenish or fix a shelf tag, and its status</td></tr>
                   <tr><td>Annotation</td><td>A comment on records that already exist, such as a second look at a shelf read, which never changes what they say</td></tr>
+                  <tr><td>Item</td><td>What a product is: name, brand, size, department and category, by GTIN</td></tr>
+                  <tr><td>Price</td><td>A price in effect for one item over a window: regular, promotion, clearance or member</td></tr>
+                  <tr><td>StoreProfile</td><td>Opening hours, the teams tasks go to, checkout capacity and the store's operating rules</td></tr>
+                  <tr><td>FeedStatus</td><td>What one feed covered over an interval, and any outage</td></tr>
+                  <tr><td>SalesSummary</td><td>Units sold and sales value for one item over an interval, aggregate only</td></tr>
+                  <tr><td>Inventory</td><td>Units on hand and on order for one item</td></tr>
                 </tbody>
               </table>
               <p>The <a href="/spec/">schema browser</a> shows every field of each record type, with valid and invalid examples.</p>

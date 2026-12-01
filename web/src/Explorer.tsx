@@ -11,7 +11,7 @@ import { approveInExplorer } from "./explorerApprove.ts";
 import { fromDayFiles, readTexts, type ExplorerData, type LoadedText, type Unread } from "./explorerLoad.ts";
 import { Inspector } from "./Inspector.tsx";
 import { loadGoldenDay } from "./load.ts";
-import type { AnyRecord } from "./oiss.ts";
+import { RECORD_LISTS, type AnyRecord } from "./oiss.ts";
 import { lookAt } from "./secondLook.ts";
 import { shelfPicture } from "./shelfPicture.ts";
 import type { Problem } from "./recordCheck.ts";
@@ -30,7 +30,7 @@ const READABLE = /\.(json|jsonl|ndjson)$/i;
 const MEDIA = /\.(jpe?g|png|webp|gif|mp4|webm|mov)$/i;
 const noPeers = () => Promise.resolve([]);
 /** The record types in the order the spec lists them; any other type follows. */
-const TYPE_ORDER = ["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task", "oiss.Annotation"];
+const TYPE_ORDER = ["oiss.StoreLayout", ...Object.keys(RECORD_LISTS)];
 
 interface Loaded {
   texts: LoadedText[];

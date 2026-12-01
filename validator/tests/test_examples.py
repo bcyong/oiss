@@ -27,10 +27,16 @@ EXPECTED = {
     "extension-reserved-namespace.json": ("schema", "oiss.shelfscan"),
     "shelf-observation-unknown-version.json": ("unsupported-version", "0.4"),
     "annotation-unknown-finding.json": ("schema", "half_full"),
+    "item-subject-not-gtin.json": ("subject-matches-gtin", "GTIN"),
+    "price-no-window.json": ("schema", "window"),
+    "store-profile-bad-hours.json": ("schema", "7am"),
+    "feed-status-completeness-over-one.json": ("schema", "1.5"),
+    "sales-summary-wrong-privacy.json": ("schema", "operational"),
+    "inventory-negative-on-hand.json": ("schema", "-3"),
     "vendor-record-type-phone-number.json": ("no-personal-data", "PhoneNumber"),
 }
 
-RECORD_TYPES = {"StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task", "Annotation"}
+RECORD_TYPES = {"StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task", "Annotation", "Item", "Price", "StoreProfile", "FeedStatus", "SalesSummary", "Inventory"}
 
 
 @pytest.fixture(scope="module")

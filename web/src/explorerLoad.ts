@@ -1,5 +1,5 @@
 import type { DayFiles } from "./load.ts";
-import type { AnyRecord, DayRecords, ItemMaster, OissRecord, StoreLayoutData } from "./oiss.ts";
+import { allRecords, RECORD_LISTS, type AnyRecord, type DayRecords, type ItemData, type ItemMaster, type OissRecord, type PriceData, type StoreLayoutData } from "./oiss.ts";
 import type { Problem } from "./recordCheck.ts";
 import { canRead } from "./versions.ts";
 
@@ -72,15 +72,7 @@ export interface ReadOptions {
 }
 
 /** Where each OISS record type goes in a day. */
-const TYPE_LIST: Record<string, Exclude<keyof DayRecords, "storeLayout">> = {
-  "oiss.ShelfObservation": "shelfObservations",
-  "oiss.ZoneMetric": "zoneMetrics",
-  "oiss.ShopperPath": "shopperPaths",
-  "oiss.Evidence": "evidence",
-  "oiss.Incident": "incidents",
-  "oiss.Task": "tasks",
-  "oiss.Annotation": "annotations",
-};
+const TYPE_LIST: Record<string, Exclude<keyof DayRecords, "storeLayout">> = RECORD_LISTS;
 const LAYOUT = "oiss.StoreLayout";
 
 const baseName = (name: string) => name.split(/[\\/]/).pop() ?? name;
@@ -246,18 +238,46 @@ export async function readTexts(texts: LoadedText[], options: ReadOptions = {}):
   const day: DayRecords = { storeLayout: layout, shelfObservations: [], zoneMetrics: [], shopperPaths: [], evidence: [], incidents: [], tasks: [] };
   for (const r of records) {
     const list = TYPE_LIST[r.type];
-    if (list && !leftOut.has(r)) (day[list] as AnyRecord[]).push(r);
+    if (list && !leftOut.has(r)) ((day[list] ??= []) as AnyRecord[]).push(r);
   }
   const date = chosen?.date ?? manifest?.date ?? layout.time.slice(0, 10);
-  if (!itemMaster) notes.push("There is no item master (item-master.json), so items are known by their GTIN.");
+  // OISS 0.3 Item and Price records say what each product is and costs, so they stand in for an item master.
+  if (!itemMaster && day.itemRecords?.length) {
+    itemMaster = itemMasterFrom(layout.oissstore, date, day.itemRecords, day.prices ?? []);
+    notes.push(`Item names, departments and prices come from the ${plural(day.itemRecords.length, "Item record")}${day.prices?.length ? ` and ${plural(day.prices.length, "Price record")}` : ""}.`);
+  }
+  if (!itemMaster) notes.push("There is no item master (item-master.json) and no Item records, so items are known by their GTIN.");
   const files: DayFiles = { store: layout.oissstore, date, seed: 0, origin: "imported", records: day, itemMaster: itemMaster ?? { store: layout.oissstore, note: "No item master was loaded.", items: [] } };
   return { ...base, files };
+}
+
+/**
+ * An item master built from OISS Item and Price records: each item's latest Item record, its regular price in
+ * effect on the day (or its latest), and whether a promotion price is in effect on the day.
+ */
+export function itemMasterFrom(store: string, date: string, items: OissRecord<ItemData>[], prices: OissRecord<PriceData>[]): ItemMaster {
+  const latest = new Map<string, OissRecord<ItemData>>();
+  for (const r of [...items].sort(byTime)) latest.set(r.data.gtin, r);
+  const noon = Date.parse(`${date}T12:00:00Z`);
+  const onDay = (p: OissRecord<PriceData>) => Date.parse(p.data.window.start) <= noon + 43_200_000 && Date.parse(p.data.window.end) >= noon - 43_200_000;
+  const byItem = new Map<string, OissRecord<PriceData>[]>();
+  for (const p of [...prices].sort(byTime)) byItem.set(p.data.gtin, [...(byItem.get(p.data.gtin) ?? []), p]);
+  return {
+    store,
+    note: "Built from the loaded Item and Price records.",
+    items: [...latest.values()].map(({ data: d }) => {
+      const ps = byItem.get(d.gtin) ?? [];
+      const regular = ps.filter((p) => p.data.priceType === "regular");
+      const price = (regular.filter(onDay).at(-1) ?? regular.at(-1) ?? ps.at(-1))?.data.amount ?? { amount: 0, currency: "USD" };
+      return { gtin: d.gtin, name: d.name, department: d.department ?? "", category: d.category ?? d.department ?? "", price, casePack: d.casePack ?? 1, shrinkRisk: "", promo: ps.some((p) => p.data.priceType === "promotion" && onDay(p)) };
+    }),
+  };
 }
 
 /** The Explorer's view of a day the site already has, such as the golden day. */
 export function fromDayFiles(files: DayFiles, check?: (record: unknown) => Problem[]): ExplorerData {
   const r = files.records;
-  const records = [r.storeLayout, ...r.shelfObservations, ...r.zoneMetrics, ...r.shopperPaths, ...(r.evidence ?? []), ...(r.incidents ?? []), ...(r.tasks ?? [])].sort(byTime) as AnyRecord[];
+  const records = allRecords(r).sort(byTime);
   const issues = new Map<string, Problem[]>();
   if (check)
     for (const x of records) {

@@ -1,0 +1,31 @@
+{
+  "specversion": "1.0",
+  "id": "item-0002",
+  "source": "urn:oiss:demo-001:item-master",
+  "type": "oiss.Item",
+  "time": "2026-11-25T06:00:00-08:00",
+  "subject": "02000000001036",
+  "dataschema": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/item.schema.json",
+  "datacontenttype": "application/json",
+  "oissversion": "0.3",
+  "oissstore": "demo-001",
+  "oissprivacy": "operational",
+  "data": {
+    "provenance": {
+      "system": "Demo Grocery item master",
+      "synthetic": true
+    },
+    "gtin": "02000000001029",
+    "name": "Demo Market Almond Milk",
+    "brand": "Demo Market",
+    "size": {
+      "value": 1.89,
+      "unit": "l"
+    },
+    "department": "dairy",
+    "category": "Milk",
+    "gpcBrick": "10000025",
+    "casePack": 6,
+    "active": true
+  }
+}

@@ -105,6 +105,10 @@ function ruleProblems(record: Record<string, any>): Problem[] {
   if (type === "oiss.ShelfObservation" && data.location?.facing !== record.subject) out.push({ path: "data.location.facing", message: "must be present and equal subject (the facing id)", rule: "subject-matches-location" });
   else if (type === "oiss.ZoneMetric" && data.location?.zone !== record.subject) out.push({ path: "data.location.zone", message: "must be present and equal subject (the zone id)", rule: "subject-matches-location" });
   else if (type === "oiss.Annotation" && (data as { about?: unknown[] }).about?.[0] !== record.subject) out.push({ path: "data.about", message: "must start with subject (the id of the record it comments on)", rule: "subject-matches-about" });
+  else if ((type === "oiss.Item" || type === "oiss.SalesSummary" || type === "oiss.Inventory") && data.gtin !== record.subject) out.push({ path: "data.gtin", message: "must equal subject (the item's GTIN)", rule: "subject-matches-gtin" });
+  else if (type === "oiss.StoreProfile" && record.subject !== record.oissstore) out.push({ path: "subject", message: "must equal oissstore (the store id)", rule: "subject-matches-store" });
+  else if (type === "oiss.FeedStatus")
+    (data.outages ?? []).forEach((o: { start: string; end: string }, i: number) => ms(o.start) > ms(o.end) && out.push({ path: `data.outages[${i}]`, message: "start is after end", rule: "window-order" }));
   else if (type === "oiss.StoreLayout") out.push(...storeLayoutProblems(record));
   else if (type === "oiss.ShopperPath") out.push(...shopperPathProblems(data));
   return out;
@@ -112,7 +116,7 @@ function ruleProblems(record: Record<string, any>): Problem[] {
 
 function gtins(data: Record<string, any>): [string, string][] {
   const out: [string, string][] = [];
-  for (const key of ["observedGtin", "planogramGtin"]) if (typeof data[key] === "string") out.push([`data.${key}`, data[key]]);
+  for (const key of ["observedGtin", "planogramGtin", "gtin"]) if (typeof data[key] === "string") out.push([`data.${key}`, data[key]]);
   (data.gtins ?? []).forEach((g: string, i: number) => out.push([`data.gtins[${i}]`, g]));
   (data.facings ?? []).forEach((f: { gtin?: string }, i: number) => f.gtin && out.push([`data.facings[${i}].gtin`, f.gtin]));
   return out;

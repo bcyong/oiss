@@ -53,6 +53,12 @@ const RECORD_TYPES = [
   { slug: "incident", type: "Incident", about: "an incident", what: "A loss-prevention exception or safety incident, with a confidence, for a person to review." },
   { slug: "evidence", type: "Evidence", about: "an evidence item", what: "An image or clip reference, with its redaction, retention date and the roles that may view it." },
   { slug: "task", type: "Task", about: "a task", what: "A store task, such as replenish or fix a shelf tag, and its status." },
+  { slug: "item", type: "Item", about: "an item (its GTIN)", what: "What a product is: name, brand, size, the retailer's department and category, and whether it is sold now." },
+  { slug: "price", type: "Price", about: "a price", what: "A price in effect for one item over a window: regular, promotion, clearance or member." },
+  { slug: "store-profile", type: "StoreProfile", about: "the store", what: "How the store runs: opening hours, the teams tasks go to, checkout capacity and its operating rules." },
+  { slug: "feed-status", type: "FeedStatus", about: "a feed", what: "What one feed covered over an interval, how completely, and any outage." },
+  { slug: "sales-summary", type: "SalesSummary", about: "an item (its GTIN)", what: "Units sold and sales value for one item over an interval, aggregate only." },
+  { slug: "inventory", type: "Inventory", about: "an item (its GTIN)", what: "Units on hand on the sales floor and in the backroom, and on order." },
   { slug: "annotation", type: "Annotation", about: "a record", what: "A comment on records that already exist, such as a second look at a shelf read or a review of an incident. It never changes the state of what they describe." },
 ] as const;
 

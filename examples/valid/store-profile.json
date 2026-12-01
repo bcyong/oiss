@@ -1,0 +1,102 @@
+{
+  "specversion": "1.0",
+  "id": "profile-0001",
+  "source": "urn:oiss:demo-001:store-operations",
+  "type": "oiss.StoreProfile",
+  "time": "2026-11-25T06:00:00-08:00",
+  "subject": "demo-001",
+  "dataschema": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/store-profile.schema.json",
+  "datacontenttype": "application/json",
+  "oissversion": "0.3",
+  "oissstore": "demo-001",
+  "oissprivacy": "operational",
+  "data": {
+    "provenance": {
+      "system": "Demo Grocery store operations",
+      "synthetic": true
+    },
+    "hours": [
+      {
+        "day": "monday",
+        "open": "07:00",
+        "close": "22:00"
+      },
+      {
+        "day": "tuesday",
+        "open": "07:00",
+        "close": "22:00"
+      },
+      {
+        "day": "wednesday",
+        "open": "07:00",
+        "close": "22:00"
+      },
+      {
+        "day": "thursday",
+        "open": "07:00",
+        "close": "22:00"
+      },
+      {
+        "day": "friday",
+        "open": "07:00",
+        "close": "22:00"
+      },
+      {
+        "day": "saturday",
+        "open": "07:00",
+        "close": "22:00"
+      },
+      {
+        "day": "sunday",
+        "open": "07:00",
+        "close": "22:00"
+      }
+    ],
+    "exceptions": [
+      {
+        "date": "2026-11-26",
+        "closed": false,
+        "open": "07:00",
+        "close": "15:00",
+        "note": "Thanksgiving"
+      }
+    ],
+    "teams": [
+      {
+        "id": "team:dairy",
+        "name": "Dairy team",
+        "departments": [
+          "dairy"
+        ],
+        "taskKinds": [
+          "replenish",
+          "go_back"
+        ]
+      },
+      {
+        "id": "team:front-end",
+        "name": "Front-end team",
+        "zones": [
+          "front-end"
+        ],
+        "taskKinds": [
+          "open_lane"
+        ]
+      }
+    ],
+    "checkout": {
+      "staffedLanes": 8,
+      "selfCheckoutStations": 6
+    },
+    "rules": [
+      {
+        "id": "open-lane",
+        "description": "Open another staffed lane when the average wait at staffed lanes reaches 3 minutes and one is closed.",
+        "metric": "avgWaitSeconds",
+        "comparator": ">=",
+        "threshold": 180,
+        "unit": "s"
+      }
+    ]
+  }
+}

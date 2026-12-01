@@ -1,6 +1,7 @@
 import { adaptLpAlerts, demo001Config, type MockLpAlert } from "@oiss/adapters/mock-lp-alerts";
 import type { DayFiles } from "./load.ts";
 import { readable } from "./versions.ts";
+import { allRecords } from "./oiss.ts";
 import type { AnnotationData, AnyRecord, EvidenceData, Facing, Fixture, IncidentData, OissRecord, Point, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, Zone, ZoneMetricData } from "./oiss.ts";
 
 export interface Rect {
@@ -174,7 +175,7 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
   const full = allFiles.records;
   const on = <R extends AnyRecord>(rs: R[] | undefined): R[] => (rs ?? []).filter((r) => !off.has(r.data.provenance.system));
   const records: DayFiles["records"] = off.size
-    ? { ...full, shelfObservations: on(full.shelfObservations), zoneMetrics: on(full.zoneMetrics), shopperPaths: on(full.shopperPaths), evidence: on(full.evidence), incidents: on(full.incidents), tasks: tasksOn(full, off), ...(full.annotations ? { annotations: on(full.annotations) } : {}) }
+    ? { ...full, shelfObservations: on(full.shelfObservations), zoneMetrics: on(full.zoneMetrics), shopperPaths: on(full.shopperPaths), evidence: on(full.evidence), incidents: on(full.incidents), tasks: tasksOn(full, off), ...(full.annotations ? { annotations: on(full.annotations) } : {}), ...(full.feedStatuses ? { feedStatuses: on(full.feedStatuses) } : {}) }
     : full;
   const files: DayFiles = off.size ? { ...allFiles, records } : allFiles;
   const layout = records.storeLayout.data;
@@ -300,8 +301,8 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
     series.recs.push(r);
     annotationsByFacing.set(facing, series);
   }
-  const all: AnyRecord[] = [records.storeLayout, ...records.shelfObservations, ...records.zoneMetrics, ...records.shopperPaths, ...evidenceList, ...incidentList, ...taskList, ...annotationList];
-  const everything: AnyRecord[] = off.size ? [full.storeLayout, ...full.shelfObservations, ...full.zoneMetrics, ...full.shopperPaths, ...(full.evidence ?? []), ...(full.incidents ?? []), ...(full.tasks ?? []), ...(full.annotations ?? [])] : all;
+  const all: AnyRecord[] = allRecords(records);
+  const everything: AnyRecord[] = off.size ? allRecords(full) : all;
   for (const r of everything) {
     const key = `${r.data.provenance.system}|${r.type}`;
     const entry = sourceCounts.get(key) ?? { system: r.data.provenance.system, vendor: r.data.provenance.vendor, type: r.type.replace(/^oiss\./, ""), records: 0, versions: [] };

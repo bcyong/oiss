@@ -1,0 +1,42 @@
+{
+  "specversion": "1.0",
+  "id": "feed-0001",
+  "source": "urn:oiss:demo-001:mock-vendor-a",
+  "type": "oiss.FeedStatus",
+  "time": "2026-11-25T15:00:00-08:00",
+  "subject": "urn:oiss:demo-001:mock-vendor-a:scanner-1",
+  "dataschema": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/feed-status.schema.json",
+  "datacontenttype": "application/json",
+  "oissversion": "0.3",
+  "oissstore": "demo-001",
+  "oissprivacy": "operational",
+  "data": {
+    "provenance": {
+      "system": "Mock shelf-scanning robot",
+      "synthetic": true
+    },
+    "window": {
+      "start": "2026-11-25T14:00:00-08:00",
+      "end": "2026-11-25T15:00:00-08:00"
+    },
+    "state": "partial",
+    "recordTypes": [
+      "oiss.ShelfObservation"
+    ],
+    "coverage": {
+      "zones": [
+        "aisle-01",
+        "aisle-02",
+        "aisle-03"
+      ],
+      "completeness": 0.75
+    },
+    "outages": [
+      {
+        "start": "2026-11-25T14:40:00-08:00",
+        "end": "2026-11-25T15:00:00-08:00",
+        "reason": "Docked to charge before reaching aisle 4."
+      }
+    ]
+  }
+}

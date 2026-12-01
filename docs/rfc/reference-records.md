@@ -1,6 +1,6 @@
 # Proposal: the reference data agents need
 
-Draft for comment, December 2026. Proposed for OISS 0.3. Comments: [GitHub issues](https://github.com/bcyong/oiss/issues).
+Accepted for OISS 0.3, December 2026: all six record types are in [`schemas/v0.3`](../../schemas/v0.3) and [spec/record-types.md](../../spec/record-types.md#reference-records). The open questions below were settled as noted. Comments: [GitHub issues](https://github.com/bcyong/oiss/issues).
 
 ## The gap
 
@@ -62,6 +62,8 @@ Each is a minor, additive change under [the versioning rules](../../spec/version
 - **Full product data.** Item is a store-facing slice of what GS1 GDSN and product information systems hold, not a replacement.
 
 ## Open questions
+
+How 0.3 settles them, for now: each store gets its own records, like every other record type (1); Item copies the fields a store-facing consumer needs and carries the GS1 classification brick, leaving GDSN as the source (2); rules are named thresholds with a metric, a comparator and a value (3); FeedStatus lists the zones and fixtures a feed covered over an interval, with an overall completeness (4); and all six came at once (5). Price's subject is the price's own id rather than the GTIN, since an item can have a regular and a promotion price in effect at the same time.
 
 1. **Scope.** Item and Price are often set for a whole chain or price zone rather than one store. Should a record name a group of stores, or should each store get its own copy?
 2. **Item and GDSN.** Should Item copy the fields it needs, or point to GDSN data and carry only the retailer's own fields, such as department?

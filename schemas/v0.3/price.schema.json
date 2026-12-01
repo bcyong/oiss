@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/price.schema.json",
+  "title": "OISS v0.3 Price data",
+  "description": "A price in effect at the store for one item over window: what the store means to charge, which a shelf tag or a source's systemPrice is checked against. subject is the price's own id, since an item may have a regular and a promotion price in effect at once; a change to a price is a new record with the same subject.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "defs.schema.json#/$defs/common"
+    }
+  ],
+  "properties": {
+    "gtin": {
+      "$ref": "defs.schema.json#/$defs/gtin"
+    },
+    "priceType": {
+      "$ref": "vocab.schema.json#/$defs/priceType"
+    },
+    "amount": {
+      "$ref": "defs.schema.json#/$defs/money",
+      "description": "What one unit costs at the register."
+    },
+    "unitPrice": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "$ref": "defs.schema.json#/$defs/money"
+        },
+        "per": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "The unit, such as kg, l or 100 g."
+        }
+      },
+      "required": [
+        "amount",
+        "per"
+      ],
+      "additionalProperties": false,
+      "description": "The price per unit of measure, as a shelf tag shows it."
+    },
+    "promotion": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "defs.schema.json#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "The promotion it belongs to, for a promotion price."
+    }
+  },
+  "required": [
+    "provenance",
+    "window",
+    "gtin",
+    "priceType",
+    "amount"
+  ],
+  "unevaluatedProperties": false
+}

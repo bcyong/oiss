@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/item.schema.json",
+  "title": "OISS v0.3 Item data",
+  "description": "What a product is, as the store's teams and agents need it: a store-facing slice of the retailer's item master or GS1 GDSN, not a replacement for them. subject is the GTIN; a change to the item is a new record with the same subject.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "defs.schema.json#/$defs/common"
+    }
+  ],
+  "properties": {
+    "gtin": {
+      "$ref": "defs.schema.json#/$defs/gtin",
+      "description": "The item's GTIN; the same as subject."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "The name the store uses for it, such as on a shelf tag."
+    },
+    "brand": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "size": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Such as g, kg, ml, l, oz, lb, ct."
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false
+    },
+    "department": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The retailer's own department, such as dairy, the level its teams are organized by."
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The retailer's own category within the department."
+    },
+    "gpcBrick": {
+      "type": "string",
+      "pattern": "^[0-9]{8}$",
+      "description": "The GS1 Global Product Classification brick code."
+    },
+    "casePack": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Units in a case, for replenishment."
+    },
+    "active": {
+      "type": "boolean",
+      "description": "Whether the store sells it now."
+    }
+  },
+  "required": [
+    "provenance",
+    "gtin",
+    "name",
+    "active"
+  ],
+  "unevaluatedProperties": false
+}

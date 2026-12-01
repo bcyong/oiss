@@ -8,7 +8,7 @@ It is written for retail technology leaders and their integration teams: what ea
 | --- | --- |
 | [envelope.md](envelope.md) | How every record maps onto a CloudEvents 1.0 event, and the fields all records share |
 | [store-layout.md](store-layout.md) | The floor plan, the store → zone → fixture → shelf → facing hierarchy, the planogram, and camera placement |
-| [record-types.md](record-types.md) | The eight record types and what each one says, including Annotation, a comment on records that never changes what they say |
+| [record-types.md](record-types.md) | The fourteen record types and what each one says: what happened in a store, Annotation (a comment on records that never changes what they say), and the reference records that say what the store is and how it runs |
 | [vocabularies.md](vocabularies.md) | Controlled values: shelf conditions, zone and fixture types, incident types, task types and states, privacy classes |
 | [identifiers.md](identifiers.md) | Store numbers, GTINs, GLNs, OISS ids, and synthetic identifiers that can't collide with real items |
 | [versioning.md](versioning.md) | What a version number promises, compatible and breaking changes, records of several versions in one store, how readers and producers check records, adding a version, deprecation, and drafts before 1.0 |

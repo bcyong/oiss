@@ -192,3 +192,20 @@ test("each record's problems against its schema and the spec's rules are kept by
   assert.equal(data.issues.has(golden.records.storeLayout.id), false);
   assert.equal(data.files!.records.zoneMetrics.length, 2, "both still load");
 });
+
+test("OISS 0.3 reference records load into their own lists, and Item and Price records stand in for an item master", async () => {
+  const ex = (f: string) => ({ name: f, text: readFileSync(resolve(import.meta.dirname, "../../examples/valid", f), "utf8") });
+  const data = await readTexts(["store-layout.json", "item.json", "price.json", "store-profile.json", "feed-status.json", "sales-summary.json", "inventory.json", "annotation.json"].map(ex));
+  const r = data.files!.records;
+  for (const k of ["itemRecords", "prices", "storeProfiles", "feedStatuses", "salesSummaries", "inventory", "annotations"] as const) assert.equal(r[k]?.length, 1, k);
+  assert.ok(!data.unread.some((u) => u.reason === "unknown-type"), "every 0.3 type is one OISS defines");
+  // The Item names the product and the Price in effect that week is a promotion, so the item is on promotion.
+  const item = data.files!.itemMaster.items[0]!;
+  assert.equal(item.name, "Demo Market Almond Milk");
+  assert.equal(item.department, "dairy");
+  assert.equal(item.promo, true);
+  assert.ok(data.notes.some((n) => /Item record/.test(n)));
+  // The day indexes them like any record, so the records agent can find them.
+  const day = indexDay(data.files!);
+  assert.ok(day.byId.has("profile-0001") && day.byId.has("inv-0001"));
+});

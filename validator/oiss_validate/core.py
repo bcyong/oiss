@@ -40,7 +40,10 @@ Mode = Literal["producer", "reader"]
 #: The record types this validator knows, and the privacy classes. Both vocabularies are
 #: closed: a reader treats a type or class it doesn't know as restricted.
 OISS_RECORD_TYPES = frozenset(
-    f"oiss.{t}" for t in ("StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task", "Annotation")
+    f"oiss.{t}" for t in (
+        "StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task",
+        "Annotation", "Item", "Price", "StoreProfile", "FeedStatus", "SalesSummary", "Inventory",
+    )
 )
 PRIVACY_CLASSES = ("operational", "aggregate", "anonymous_path", "restricted")
 
@@ -286,6 +289,19 @@ def _rule_problems(record: dict) -> Iterator[Problem]:
     elif rtype == "oiss.StoreLayout":
         yield from _store_layout_problems(record)
 
+    elif rtype in ("oiss.Item", "oiss.SalesSummary", "oiss.Inventory"):
+        if data.get("gtin") != record["subject"]:
+            yield Problem("data.gtin", "must equal subject (the item's GTIN)", "subject-matches-gtin")
+
+    elif rtype == "oiss.StoreProfile":
+        if record["subject"] != record["oissstore"]:
+            yield Problem("subject", "must equal oissstore (the store id)", "subject-matches-store")
+
+    elif rtype == "oiss.FeedStatus":
+        for i, outage in enumerate(data.get("outages", [])):
+            if parse_time(outage["start"]) > parse_time(outage["end"]):
+                yield Problem(f"data.outages[{i}]", "start is after end", "window-order")
+
     elif rtype == "oiss.Annotation":
         about = data.get("about") or []
         if not about or about[0] != record["subject"]:
@@ -296,7 +312,7 @@ def _rule_problems(record: dict) -> Iterator[Problem]:
 
 
 def _gtins(data: dict) -> Iterator[tuple[str, str]]:
-    for key in ("observedGtin", "planogramGtin"):
+    for key in ("observedGtin", "planogramGtin", "gtin"):
         if key in data:
             yield f"data.{key}", data[key]
     for i, gtin in enumerate(data.get("gtins", [])):

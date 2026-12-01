@@ -6,9 +6,10 @@ Every OISS version, newest first. Each entry states how it relates to the versio
 
 Released December 1, 2026. Schemas: [`schemas/v0.3`](schemas/v0.3), tag `v0.3`.
 
-**Compatibility with 0.2:** additive. Every 0.2 record's `data` is also valid under 0.3; only `oissversion` and `dataschema` change. A reader built for 0.2 skips Annotation records, as it skips any record type it doesn't know.
+**Compatibility with 0.2:** additive. Every 0.2 record's `data` is also valid under 0.3; only `oissversion` and `dataschema` change. A reader built for 0.2 skips the seven new record types, as it skips any record type it doesn't know.
 
 - **Annotation:** a new record type for a comment on records that already exist, such as a vision model's second look at a shelf read or an agent's review of an incident. Its `subject` is the id of the record it comments on, and it never changes the state of anything: the facing, incident or task keeps the state its own records give it. It carries `about` (the records it comments on), `kind` (`second_look`, `review` or `note`), an optional `finding` in the records' own vocabulary, such as a shelf `status`, whether it `agrees`, a `note`, a `confidence` and any `evidence`. See [spec/record-types.md](spec/record-types.md).
+- **Reference records:** six new record types that say what a store is and how it runs, from the [reference data proposal](docs/rfc/reference-records.md): **Item** (what a product is, by GTIN), **Price** (a price in effect over a window), **StoreProfile** (opening hours, teams, checkout capacity and operating rules), **FeedStatus** (what a feed covered over an interval, and any outage), **SalesSummary** (units and sales for an item over an interval, aggregate only) and **Inventory** (on hand and on order). New vocabularies: price types, feed states and weekdays. See [spec/record-types.md](spec/record-types.md#reference-records).
 
 ## 0.2
 

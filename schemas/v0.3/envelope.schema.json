@@ -35,7 +35,7 @@
     },
     "subject": {
       "$ref": "defs.schema.json#/$defs/id",
-      "description": "The id of the thing the record is about: a store, facing, zone, path, incident, evidence item or task, or for an Annotation the record it comments on."
+      "description": "The id of the thing the record is about: a store, facing, zone, path, incident, evidence item, task, item (its GTIN), price or feed, or for an Annotation the record it comments on."
     },
     "dataschema": {
       "type": "string",
@@ -246,6 +246,138 @@
         "properties": {
           "data": {
             "$ref": "annotation.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "oiss.Item"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "item.schema.json"
+          },
+          "oissprivacy": {
+            "enum": [
+              "operational",
+              "restricted"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "oiss.Price"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "price.schema.json"
+          },
+          "oissprivacy": {
+            "enum": [
+              "operational",
+              "restricted"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "oiss.StoreProfile"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "store-profile.schema.json"
+          },
+          "oissprivacy": {
+            "enum": [
+              "operational",
+              "restricted"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "oiss.FeedStatus"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "feed-status.schema.json"
+          },
+          "oissprivacy": {
+            "enum": [
+              "operational",
+              "restricted"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "oiss.SalesSummary"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "sales-summary.schema.json"
+          },
+          "oissprivacy": {
+            "enum": [
+              "aggregate",
+              "restricted"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "oiss.Inventory"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "$ref": "inventory.schema.json"
+          },
+          "oissprivacy": {
+            "enum": [
+              "operational",
+              "restricted"
+            ]
           }
         }
       }

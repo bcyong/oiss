@@ -13,7 +13,13 @@
         "oiss.Incident",
         "oiss.Evidence",
         "oiss.Task",
-        "oiss.Annotation"
+        "oiss.Annotation",
+        "oiss.Item",
+        "oiss.Price",
+        "oiss.StoreProfile",
+        "oiss.FeedStatus",
+        "oiss.SalesSummary",
+        "oiss.Inventory"
       ],
       "x-oiss-vocabulary": "closed",
       "description": "The record types OISS defines. Closed: a reader that meets a type it doesn't know skips the record and treats it as restricted. Organizations may also define their own types (see defs vendorRecordType)."
@@ -189,6 +195,37 @@
         "note"
       ],
       "x-oiss-vocabulary": "open"
+    },
+    "priceType": {
+      "description": "Which price it is. Open: a reader treats a type it doesn't know as regular.",
+      "enum": [
+        "regular",
+        "promotion",
+        "clearance",
+        "member"
+      ],
+      "x-oiss-vocabulary": "open"
+    },
+    "feedState": {
+      "description": "How a feed did over an interval: ok (covered what it should), partial (covered some) or down (sent nothing). Open: a reader treats a state it doesn't know as partial.",
+      "enum": [
+        "ok",
+        "partial",
+        "down"
+      ],
+      "x-oiss-vocabulary": "open"
+    },
+    "weekday": {
+      "description": "A day of the week. Closed by nature.",
+      "enum": [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday"
+      ]
     }
   }
 }

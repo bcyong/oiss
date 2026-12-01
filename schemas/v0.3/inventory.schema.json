@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/inventory.schema.json",
+  "title": "OISS v0.3 Inventory data",
+  "description": "Units of one item on hand in the store and backroom, and on order, as of the record's time. subject is the GTIN; each update is a new record with the same subject.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "defs.schema.json#/$defs/common"
+    }
+  ],
+  "properties": {
+    "gtin": {
+      "$ref": "defs.schema.json#/$defs/gtin",
+      "description": "The same as subject."
+    },
+    "onHand": {
+      "type": "object",
+      "properties": {
+        "salesFloor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "backroom": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "backroom"
+      ],
+      "additionalProperties": false,
+      "description": "Units in the store by where they are. salesFloor is the system's count; shelf reads say what is really on the shelf."
+    },
+    "onOrder": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "due": {
+            "$ref": "defs.schema.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Open orders and when each is due."
+    }
+  },
+  "required": [
+    "provenance",
+    "gtin",
+    "onHand"
+  ],
+  "unevaluatedProperties": false
+}
