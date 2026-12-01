@@ -22,7 +22,7 @@ import { SAMPLE_QUESTIONS } from "../src/assistant/agents.ts";
 import { DEFAULT_MODEL, FALLBACK_MODEL, handleAssistant, type StepRequest } from "../src/assistant/proxy.ts";
 import { handleForecast } from "../src/assistant/forecastProxy.ts";
 import { httpForecast, type Forecaster } from "../src/assistant/forecast.ts";
-import { ask, httpStep, stepReply, type Step } from "../src/assistant/run.ts";
+import { ask, AssistantError, httpStep, stepReply, type Step } from "../src/assistant/run.ts";
 import { clock, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { checkAnswer, type Finding } from "./checks.ts";
@@ -95,15 +95,15 @@ for (const t of TIMES) {
     // The tool results the model last saw, which every fact in the answer has to come from.
     let toolText = "";
     const timed: Step = async (req: StepRequest, onDraft) => {
-      const started = Date.now();
+      let started = Date.now();
       let firstWords: number | undefined;
       const name = req.step === "route" ? "route" : req.messages.at(-1)?.role === "user" && req.messages.length > 1 ? "propose" : req.final ? "final" : "agent";
       const record = (extra: { model?: string; error?: string }) => stepTimes.push({ question, time: clock(t), step: name, seconds: (Date.now() - started) / 1000, firstWords, ...extra });
       try {
-        const reply = await step(req, (draft) => {
+        const reply = await stepWithin(req, (draft) => {
           firstWords ??= (Date.now() - started) / 1000;
           onDraft?.(draft);
-        });
+        }, () => (started = Date.now()));
         record({ model: reply.model });
         return reply;
       } catch (err) {
@@ -117,6 +117,21 @@ for (const t of TIMES) {
       // Each question looks like its own visitor, so the server's per-visitor limit doesn't trip.
       const res = await handleAssistant(new Request("https://eval.invalid/api/assistant", { method: "POST", headers: { "content-type": "application/json", "x-nf-client-connection-ip": `eval-${n}` }, body: JSON.stringify(req) }), { key, model: process.env.NVIDIA_MODEL, routerModel: process.env.NVIDIA_ROUTER_MODEL, safetyModel: process.env.NVIDIA_SAFETY_MODEL });
       return stepReply(res, onDraft);
+    };
+    // A deployed site counts every step from this one machine against one visitor's limit (60 steps in 10
+    // minutes), which a full run passes. So wait out the site's own limit rather than fail the question; the wait
+    // isn't counted in the step's time.
+    const stepWithin = async (req: StepRequest, onDraft: (draft: string) => void, waited: () => void) => {
+      for (let waits = 0; ; waits++) {
+        try {
+          return await step(req, onDraft);
+        } catch (err) {
+          if (!url || !(err instanceof AssistantError && err.code === "rate_limited") || waits >= 10) throw err;
+          console.log("        waiting a minute for the site's per-visitor limit");
+          await new Promise((r) => setTimeout(r, 60_000));
+          waited();
+        }
+      }
     };
     const attempt = async (): Promise<Row> => {
       try {
