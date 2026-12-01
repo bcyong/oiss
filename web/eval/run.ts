@@ -4,6 +4,10 @@
  *
  *   NVIDIA_API_KEY=... npm run eval:assistant -w web
  *   EVAL_URL=https://<deploy preview>/api/assistant npm run eval:assistant -w web
+ *   EVAL_AT=18 NVIDIA_API_KEY=... npm run eval:assistant -w web
+ *
+ * EVAL_AT asks at some of the times only, as hours of the day: 9, 13 and 18, or several such as 9,13. CI runs
+ * each time as its own job, so one that NVIDIA's rate limit cuts short can be run again on its own.
  *
  * The second form asks a deployed site's assistant instead, with the key that site already has.
  * A question the safety check turns down counts as a failure, since every sample question is an
@@ -27,6 +31,15 @@ import { clock, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { checkAnswer, type Finding } from "./checks.ts";
 
+// The times of day to ask at, as hours: all of them unless EVAL_AT names some.
+const HOURS = [9, 13, 18];
+const asked = (process.env.EVAL_AT ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+if (asked.some((h) => !HOURS.includes(Number(h)))) {
+  console.error(`EVAL_AT takes hours from ${HOURS.join(", ")}, such as 18 or 9,13; it was "${process.env.EVAL_AT}".`);
+  process.exit(2);
+}
+const atHours = asked.length ? HOURS.filter((h) => asked.map(Number).includes(h)) : HOURS;
+
 const key = process.env.NVIDIA_API_KEY;
 const url = process.env.EVAL_URL;
 if (!key && !url) {
@@ -37,7 +50,7 @@ if (!key && !url) {
 const sim = runDay({ seed: 20261117, date: "2026-11-17" });
 const files: DayFiles = { store: sim.records.storeLayout.oissstore, date: "2026-11-17", seed: 20261117, origin: "browser", records: sim.records as unknown as DayFiles["records"], itemMaster: sim.itemMaster, vendorFeeds: { mockLpAlerts: sim.vendorExports.mockLpAlerts } };
 const day = indexDay(files);
-const TIMES = [9, 13, 18].map((h) => h * 3600);
+const TIMES = atHours.map((h) => h * 3600);
 // The district's other stores, for questions that compare stores, simulated once as the page does in its workers.
 const peers = DISTRICT_PEERS.map((p) => simulatePeerStore(p.id, "2026-11-17"));
 const loadPeers = async () => peers;
@@ -181,7 +194,7 @@ const timing = `Model steps: ${stepTimes.length}; answering steps took ${pct(50)
 const retried = rows.filter((r) => r.firstTry && !r.error && !r.findings.length);
 const cell = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", "<br>");
 const summary = [
-  `## Assistant answer check: ${rows.length - failed.length} of ${rows.length} passed${retried.length ? `, ${retried.length} after a second try` : ""}`,
+  `## Assistant answer check${atHours.length < HOURS.length ? ` at ${TIMES.map((t) => clock(t)).join(", ")}` : ""}: ${rows.length - failed.length} of ${rows.length} passed${retried.length ? `, ${retried.length} after a second try` : ""}`,
   "",
   timing,
   "",
