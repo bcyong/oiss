@@ -762,6 +762,24 @@ export function storeCard(day: IndexedDay, t: number): StoreCard {
   };
 }
 
+/**
+ * This store's replenishment tasks that match, by the team they sit with, most first: "Grocery team 3, Dairy
+ * team 1". A task not yet assigned counts with the team the store would route it to. Empty when none match.
+ */
+function replenishmentTeams(day: IndexedDay, t: number, match: (d: TaskData) => boolean): string {
+  const counts = new Map<string, number>();
+  for (const { latest } of tasksAt(day, t)) {
+    const d = latest.data;
+    if (d.kind !== "replenish" || !match(d)) continue;
+    const team = assigneeName(d.assignedTo) || routedTo("replenish", departmentAt(day, d.location.facing));
+    counts.set(team, (counts.get(team) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([team, n]) => `${team} ${n}`)
+    .join(", ");
+}
+
 /** Another store of the district: its figures every few minutes through its day, worked out where its records are. */
 export interface PeerStore {
   id: string;
@@ -814,9 +832,17 @@ function compareStores(day: IndexedDay, t: number, peers: PeerStore[] | undefine
     const i = lastAtOrBefore(p.times, t);
     if (i >= 0) stores.push({ ...p.cards[i]!, asOf: clock(p.times[i]!) });
   }
-  // Shelf work routes to the team for each item's department, so a shelf figure names every team it could go to.
-  const shelfTeams = `the team for each item's department: ${[...new Set([...day.items.values()].map((i) => routedTo("replenish", i.department)))].sort().join(", ")}`;
-  const ranks: Record<string, { thisStore: string; best?: string; worst?: string; allTied?: number; districtAverage: number; routedTo?: string }> = {};
+  // Shelf work routes by each item's department, so a shelf figure lists every team it could go to, by name: a
+  // phrase such as "the team for each item's department" comes back from the model as "department team",
+  // which isn't a team.
+  const teams = [...new Set([...day.items.values()].map((i) => routedTo("replenish", i.department)))].sort();
+  const shelfTeams = `${teams.slice(0, -1).join(", ")} or ${teams.at(-1)}, whichever handles the item`;
+  // Which teams this store's own replenishment tasks sit with, so an answer can name them.
+  const byTeam: Partial<Record<keyof StoreCard, string>> = {
+    openReplenishmentTasks: replenishmentTeams(day, t, (d) => OPEN_STATES.has(d.state)),
+    replenishmentsCancelledNoBackroomStock: replenishmentTeams(day, t, (d) => d.state === "cancelled" && d.resolution?.outcome === "no_backroom_stock"),
+  };
+  const ranks: Record<string, { thisStore: string; best?: string; worst?: string; allTied?: number; districtAverage: number; routedTo?: string; thisStoreByTeam?: string }> = {};
   for (const [key, better, label] of RANKED) {
     const value = (c: StoreCard) => c[key] as number;
     const beats = (x: number, y: number) => (better === "higher" ? x > y : x < y);
@@ -829,13 +855,17 @@ function compareStores(day: IndexedDay, t: number, peers: PeerStore[] | undefine
     const named = (v: number) => `${stores.filter((c) => value(c) === v).map((c) => c.name).join("; ")} (${v})`;
     const avg = values.reduce((a, b) => a + b, 0) / values.length;
     const team = ROUTED[key] ? routedTo(ROUTED[key]) : SHELF_FIGURES.has(key) ? shelfTeams : undefined;
-    ranks[label] = top === bottom ? { thisStore: `tied with every store`, allTied: top, districtAverage: top, routedTo: team } : { thisStore: `${place} of ${stores.length}${tied ? ", tied" : ""}`, best: named(top), worst: named(bottom), districtAverage: Math.round(avg * 10) / 10, routedTo: team };
+    const mineByTeam = byTeam[key] || undefined;
+    ranks[label] =
+      top === bottom
+        ? { thisStore: `tied with every store`, allTied: top, districtAverage: top, routedTo: team, thisStoreByTeam: mineByTeam }
+        : { thisStore: `${place} of ${stores.length}${tied ? ", tied" : ""}`, best: named(top), worst: named(bottom), districtAverage: Math.round(avg * 10) / 10, routedTo: team, thisStoreByTeam: mineByTeam };
   }
   return {
     asOf: clock(t),
     stores,
     ranks,
-    note: `This store is ${own.name}; the others are the district's stores, built to the same prototype floor plan and planogram, so each figure compares like for like. Every figure comes from each store's own OISS records at the same time of day (each store's asOf). Only this store's records are on this page: cite its ids from records, and name the store for any other store's figure instead of citing an id. onShelfAvailabilityPct is the share of facings read so far whose latest read isn't out of stock. shoppersThroughCheckout counts shoppers through the staffed lanes and self-checkout so far. avgWaitSecondsSoFar averages the staffed lanes' 15-minute average waits since opening. The records don't say why one store differs from another; say so, and name what the figures point to. A figure's routedTo is the team the store routes that kind of work to; name a team only from a routedTo, and for a figure without one name none. Cite this store's figures with the ids in its records, such as latestFrontEndMetric for its checkout wait.`,
+    note: `This store is ${own.name}; the others are the district's stores, built to the same prototype floor plan and planogram, so each figure compares like for like. Every figure comes from each store's own OISS records at the same time of day (each store's asOf). Only this store's records are on this page: cite its ids from records, and name the store for any other store's figure instead of citing an id. onShelfAvailabilityPct is the share of facings read so far whose latest read isn't out of stock. shoppersThroughCheckout counts shoppers through the staffed lanes and self-checkout so far. avgWaitSecondsSoFar averages the staffed lanes' 15-minute average waits since opening. The records don't say why one store differs from another; say so, and name what the figures point to. A figure's routedTo is the team the store routes that kind of work to, and thisStoreByTeam says which teams this store's own tasks behind the figure sit with, by name and count; name a team only from those, by its name, such as Grocery team, and for a figure without either name none. Cite this store's figures with the ids in its records, such as latestFrontEndMetric for its checkout wait.`,
   };
 }
 
