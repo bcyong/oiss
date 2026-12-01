@@ -359,6 +359,36 @@ test("a Cosmos model at NVIDIA shares NVIDIA's endpoint and key, so NVIDIA faili
   assert.equal(calls.length, 2);
 });
 
+test("a Cloudflare Access token goes to the Cosmos server only, and Access turning the request away falls back", async () => {
+  const seen: { url: string; headers: Record<string, string>; redirect?: RequestRedirect }[] = [];
+  const env = { key: "nvidia-key", model: COSMOS3, cosmosUrl: "https://cosmos.example.test/v1", cosmosAccess: { id: "access-id.access", secret: "access-secret" }, timeoutsMs: fast };
+  const record = (url: RequestInfo | URL, init?: RequestInit) => seen.push({ url: String(url), headers: init!.headers as Record<string, string>, redirect: init!.redirect });
+  const ok: typeof fetch = async (url, init) => {
+    record(url, init);
+    return reply('{"inside_outline": "The space is empty.", "units_visible": 0, "fullness": "empty"}');
+  };
+  const res = await handleSecondLook(fallbackPost(lookBody), { ...env, fetch: ok });
+  assert.equal(((await res.json()) as SecondLookReply).model, COSMOS3);
+  assert.equal(seen[0]!.headers["cf-access-client-id"], "access-id.access");
+  assert.equal(seen[0]!.headers["cf-access-client-secret"], "access-secret");
+  assert.equal(seen[0]!.headers.authorization, undefined, "no bearer key unless COSMOS_API_KEY sets one");
+  assert.equal(seen[0]!.redirect, "manual", "a redirect from Access is never followed with the token");
+
+  // Access sends a request it turns away to its login page: that is a refusal, and Nemotron answers without the token.
+  seen.length = 0;
+  const accessSaysNo: typeof fetch = async (url, init) => {
+    record(url, init);
+    return String(url).startsWith(SECOND_LOOK_URL) ? nemotronAnswers(init!.signal!) : new Response(null, { status: 302, headers: { location: "https://example.cloudflareaccess.com/cdn-cgi/access/login" } });
+  };
+  const fell = await quietly(() => handleSecondLook(fallbackPost(lookBody), { ...env, fetch: accessSaysNo }));
+  assert.equal(((await fell.json()) as SecondLookReply).model, SECOND_LOOK_FALLBACK_MODEL);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1]!.url, SECOND_LOOK_URL);
+  assert.deepEqual(Object.keys(seen[1]!.headers).filter((h) => h.startsWith("cf-access")), [], "NVIDIA never sees the Access token");
+  assert.equal(seen[1]!.headers.authorization, "Bearer nvidia-key");
+  assert.equal(seen[1]!.redirect, undefined);
+});
+
 test("Cosmos gets 35 seconds before the fallback, and both fit in Netlify's 60", async () => {
   assert.equal(FIRST_TIMEOUT_MS, 35_000);
   assert.ok(FALLBACK_TIMEOUT_MS >= 15_000, "Nemotron gets time to answer too");

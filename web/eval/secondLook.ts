@@ -7,7 +7,7 @@
  *   COSMOS_URL=http://127.0.0.1:8080/v1 NVIDIA_VISION_MODEL=nvidia/cosmos3-nano-reasoner npm run eval:second-look -w web
  *
  * The second form asks a Cosmos model on its own OpenAI-compatible server, such as llama.cpp's, with no
- * NVIDIA key. A Cosmos model is sent the close-up of the outlined facing, as the page sends it.
+ * NVIDIA key; add COSMOS_ACCESS_CLIENT_ID and COSMOS_ACCESS_CLIENT_SECRET when it sits behind Cloudflare Access. A Cosmos model is sent the close-up of the outlined facing, as the page sends it.
  *
  * Ten model calls. Prints a table, adds it to the GitHub job summary when there is one, and exits non-zero
  * when the model gives no verdict or gets fewer than 7 of the 10 right. Without a key or a Cosmos server it
@@ -25,6 +25,8 @@ import { framePng, pngDataUrl } from "./png.ts";
 
 const key = process.env.NVIDIA_API_KEY;
 const cosmosUrl = process.env.COSMOS_URL;
+const { COSMOS_ACCESS_CLIENT_ID: accessId, COSMOS_ACCESS_CLIENT_SECRET: accessSecret } = process.env;
+const cosmosAccess = accessId && accessSecret ? { id: accessId, secret: accessSecret } : undefined;
 if (!key && !cosmosUrl) {
   console.log("::notice::NVIDIA_API_KEY isn't set, so the second look check didn't run.");
   process.exit(0);
@@ -58,7 +60,7 @@ for (const g of groups) {
   const close = closeUpRects(truth);
   const closeUp = pngDataUrl(framePng(close.rects, close.w, close.h));
   const started = Date.now();
-  const res = await handleSecondLook(new Request("https://check.invalid/api/second-look", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image, closeUp, item: item.name, category: item.category }) }), { key, model: process.env.NVIDIA_VISION_MODEL, cosmosUrl, cosmosKey: process.env.COSMOS_API_KEY });
+  const res = await handleSecondLook(new Request("https://check.invalid/api/second-look", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image, closeUp, item: item.name, category: item.category }) }), { key, model: process.env.NVIDIA_VISION_MODEL, cosmosUrl, cosmosKey: process.env.COSMOS_API_KEY, cosmosAccess });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const body = (await res.json()) as SecondLookReply | { code: string; error: string };
   if ("status" in body) {

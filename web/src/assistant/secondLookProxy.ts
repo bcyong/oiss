@@ -29,6 +29,12 @@ export interface SecondLookEnv {
   cosmosUrl?: string;
   /** The key that server wants, if any. */
   cosmosKey?: string;
+  /**
+   * A Cloudflare Access service token for a Cosmos server behind Cloudflare Tunnel and Access
+   * (COSMOS_ACCESS_CLIENT_ID and COSMOS_ACCESS_CLIENT_SECRET): sent to that server only, so Cloudflare lets
+   * the request through and turns everyone else away before they reach it.
+   */
+  cosmosAccess?: { id: string; secret: string };
   fetch?: typeof fetch;
   now?: () => number;
   /** For tests: shorter limits than the 35 and 20 seconds below. */
@@ -213,21 +219,36 @@ export function parseObservation(text: string): Omit<SecondLookReply, "model"> |
   return null;
 }
 
-/** Where a model is asked: a Cosmos model at COSMOS_URL when one is set, every other model at NVIDIA. */
-function endpointFor(model: string, env: SecondLookEnv): { url: string; key?: string } {
-  if (reasons(model) && env.cosmosUrl) return { url: `${env.cosmosUrl.replace(/\/+$/, "")}/chat/completions`, key: env.cosmosKey };
-  return { url: SECOND_LOOK_URL, key: env.key };
+/**
+ * Where a model is asked, and with what credentials: a Cosmos model at COSMOS_URL when one is set, with that
+ * server's key and Cloudflare Access token; every other model at NVIDIA with the NVIDIA key. Neither ever
+ * gets the other's credentials.
+ */
+function endpointFor(model: string, env: SecondLookEnv): { url: string; headers: Record<string, string>; ownServer: boolean } {
+  if (reasons(model) && env.cosmosUrl) {
+    const headers: Record<string, string> = {};
+    if (env.cosmosKey) headers.authorization = `Bearer ${env.cosmosKey}`;
+    if (env.cosmosAccess) {
+      headers["cf-access-client-id"] = env.cosmosAccess.id;
+      headers["cf-access-client-secret"] = env.cosmosAccess.secret;
+    }
+    return { url: `${env.cosmosUrl.replace(/\/+$/, "")}/chat/completions`, headers, ownServer: true };
+  }
+  return { url: SECOND_LOOK_URL, headers: env.key ? { authorization: `Bearer ${env.key}` } : {}, ownServer: false };
 }
 
 async function callModel(input: SecondLookInput, model: string, env: SecondLookEnv, timeoutMs: number): Promise<{ ok: true; verdict: Omit<SecondLookReply, "model"> } | { ok: false; status?: number; timeout?: boolean }> {
-  const { url, key } = endpointFor(model, env);
+  const { url, headers, ownServer } = endpointFor(model, env);
   let res: Response;
   try {
     res = await (env.fetch ?? fetch)(url, {
       method: "POST",
-      headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), "content-type": "application/json", accept: "application/json" },
+      headers: { ...headers, "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(secondLookRequest(input, model)),
       signal: AbortSignal.timeout(timeoutMs),
+      // Cloudflare Access sends a request without a valid token to its login page: take that as a refusal
+      // rather than follow it, and never carry the credentials to another address.
+      ...(ownServer ? { redirect: "manual" as const } : {}),
     });
   } catch (err) {
     const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
