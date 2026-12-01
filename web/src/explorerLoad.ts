@@ -79,6 +79,7 @@ const TYPE_LIST: Record<string, Exclude<keyof DayRecords, "storeLayout">> = {
   "oiss.Evidence": "evidence",
   "oiss.Incident": "incidents",
   "oiss.Task": "tasks",
+  "oiss.Annotation": "annotations",
 };
 const LAYOUT = "oiss.StoreLayout";
 

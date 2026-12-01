@@ -1,5 +1,5 @@
 import { clockOf, LABEL_SOURCE_SUFFIX, SECOND_LOOK_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, type IndexedDay } from "./day.ts";
-import type { AnyRecord, EvidenceData, IncidentData, OissRecord, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, TaskKind, TaskOutcome, TaskState, ZoneMetricData } from "./oiss.ts";
+import type { AnnotationData, AnyRecord, EvidenceData, IncidentData, OissRecord, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, TaskKind, TaskOutcome, TaskState, ZoneMetricData } from "./oiss.ts";
 
 export const STATUS_LABEL: Record<ShelfStatus | "none", string> = {
   in_stock: "In stock",
@@ -40,7 +40,11 @@ export const SPEC_SLUG: Record<string, string> = {
   "oiss.Incident": "incident",
   "oiss.Evidence": "evidence",
   "oiss.Task": "task",
+  "oiss.Annotation": "annotation",
 };
+
+/** What each kind of Annotation is, in a few words. */
+export const ANNOTATION_KIND: Record<string, string> = { second_look: "Second look", review: "Review", note: "Note" };
 
 export const typeName = (type: string) => type.replace(/^oiss\./, "");
 
@@ -169,6 +173,14 @@ export function summarize(day: IndexedDay, r: AnyRecord): string {
     case "oiss.Task": {
       const d = (r as OissRecord<TaskData>).data;
       return `${d.title}: ${TASK_STATE[d.state].toLowerCase()}${d.assignedTo && d.state === "assigned" ? `, ${assigneeName(d.assignedTo)}` : ""}`;
+    }
+    case "oiss.Annotation": {
+      const d = (r as OissRecord<AnnotationData>).data;
+      const what = ANNOTATION_KIND[d.kind] ?? "Note";
+      const on = d.location?.facing ? itemNameAt(day, d.location.facing) : d.about[0];
+      const found = d.finding?.status ? `: ${STATUS_LABEL[d.finding.status].toLowerCase()}` : "";
+      const stance = d.agrees === true ? ", agrees" : d.agrees === false ? ", disagrees" : "";
+      return `${what} at ${on}${found}${stance}`;
     }
     case "oiss.StoreLayout": {
       const d = (r as OissRecord<StoreLayoutData>).data;

@@ -24,12 +24,12 @@ test("records of an older version are read, a newer version or a vendor's own ty
   const now = example("valid/shelf-observation.json");
   assert.ok(canRead(old) && canRead(now));
   assert.equal(toCurrent(old), old);
-  assert.equal(canRead({ ...now, oissversion: "0.3" }), false);
+  assert.equal(canRead({ ...now, oissversion: "0.4" }), false);
   assert.equal(canRead(example("valid/vendor-record-type.json")), false);
 
   const records = {
     storeLayout: example("valid/store-layout.json"),
-    shelfObservations: [old, now, { ...now, id: "so-0099", oissversion: "0.3" }],
+    shelfObservations: [old, now, { ...now, id: "so-0099", oissversion: "0.4" }],
     zoneMetrics: [],
     shopperPaths: [],
   } as unknown as DayRecords;

@@ -30,7 +30,7 @@ const READABLE = /\.(json|jsonl|ndjson)$/i;
 const MEDIA = /\.(jpe?g|png|webp|gif|mp4|webm|mov)$/i;
 const noPeers = () => Promise.resolve([]);
 /** The record types in the order the spec lists them; any other type follows. */
-const TYPE_ORDER = ["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task"];
+const TYPE_ORDER = ["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task", "oiss.Annotation"];
 
 interface Loaded {
   texts: LoadedText[];
@@ -300,7 +300,8 @@ export function Explorer() {
 
   // An approved proposal adds the Task record a store's task system would raise, and opens it.
   // A look the records agent asks for reads the image an Evidence record points to: the frame the sample day's
-  // simulator draws, or the file loaded with the records. Its verdict is added to the records, citing that image.
+  // simulator draws, or the file loaded with the records. Its verdict is added to the records as an Annotation on
+  // the read that cites the image, so the read itself stands.
   const lookSeq = useRef(0);
   const looker: Looker = async (targets, at) => {
     if (!day || !data?.files) return targets.map((target) => ({ target, ok: false as const, error: "There is no store loaded." }));
@@ -327,9 +328,9 @@ export function Explorer() {
         }
       }),
     );
-    const made = outcomes.flatMap((o) => (o.ok ? [o.observation] : []));
+    const made = outcomes.flatMap((o) => (o.ok ? [o.annotation] : []));
     if (made.length) {
-      const files = { ...data.files, records: { ...data.files.records, shelfObservations: [...data.files.records.shelfObservations, ...made] } };
+      const files = { ...data.files, records: { ...data.files.records, annotations: [...(data.files.records.annotations ?? []), ...made] } };
       const issues = new Map(data.issues);
       for (const r of made) {
         const found = checkRecord(r);

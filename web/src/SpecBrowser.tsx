@@ -25,7 +25,7 @@ type Schema = {
   pattern?: string;
 };
 
-const schemaFiles = import.meta.glob<Schema>("../../schemas/v0.2/*.schema.json", { eager: true, import: "default" });
+const schemaFiles = import.meta.glob<Schema>("../../schemas/v0.3/*.schema.json", { eager: true, import: "default" });
 const validFiles = import.meta.glob<unknown>("../../examples/valid/*.json", { eager: true, import: "default" });
 const invalidFiles = import.meta.glob<unknown>("../../examples/invalid/*.json", { eager: true, import: "default" });
 const invalidNotes = import.meta.glob<string>("../../examples/invalid/README.md", { eager: true, import: "default", query: "?raw" });
@@ -53,6 +53,7 @@ const RECORD_TYPES = [
   { slug: "incident", type: "Incident", about: "an incident", what: "A loss-prevention exception or safety incident, with a confidence, for a person to review." },
   { slug: "evidence", type: "Evidence", about: "an evidence item", what: "An image or clip reference, with its redaction, retention date and the roles that may view it." },
   { slug: "task", type: "Task", about: "a task", what: "A store task, such as replenish or fix a shelf tag, and its status." },
+  { slug: "annotation", type: "Annotation", about: "a record", what: "A comment on records that already exist, such as a second look at a shelf read or a review of an incident. It never changes the state of what they describe." },
 ] as const;
 
 const PAGES = [{ slug: "envelope", label: "Envelope" }, ...RECORD_TYPES.map((r) => ({ slug: r.slug, label: r.type })), { slug: "shared", label: "Shared definitions" }, { slug: "vocabularies", label: "Vocabularies" }];

@@ -1,7 +1,7 @@
 import { adaptLpAlerts, demo001Config, type MockLpAlert } from "@oiss/adapters/mock-lp-alerts";
 import type { DayFiles } from "./load.ts";
 import { readable } from "./versions.ts";
-import type { AnyRecord, EvidenceData, Facing, Fixture, IncidentData, OissRecord, Point, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, Zone, ZoneMetricData } from "./oiss.ts";
+import type { AnnotationData, AnyRecord, EvidenceData, Facing, Fixture, IncidentData, OissRecord, Point, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, Zone, ZoneMetricData } from "./oiss.ts";
 
 export interface Rect {
   x: number;
@@ -111,6 +111,13 @@ export interface IndexedDay {
   streamTimes: number[];
   byId: Map<string, AnyRecord>;
   evidence: Map<string, OissRecord<EvidenceData>>;
+  /**
+   * Annotations: comments on other records, such as second looks. They never change a facing's, incident's or
+   * task's state, so they are kept apart from the records that do, by the record they comment on and by facing,
+   * each ascending by time.
+   */
+  annotationsAbout: Map<string, OissRecord<AnnotationData>[]>;
+  annotationsByFacing: Map<string, { t: number[]; recs: OissRecord<AnnotationData>[] }>;
   /** Every Incident, ascending by time, and the same by checkout lane or station. */
   incidents: IncidentSeries;
   incidentsByFixture: Map<string, IncidentSeries>;
@@ -167,7 +174,7 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
   const full = allFiles.records;
   const on = <R extends AnyRecord>(rs: R[] | undefined): R[] => (rs ?? []).filter((r) => !off.has(r.data.provenance.system));
   const records: DayFiles["records"] = off.size
-    ? { ...full, shelfObservations: on(full.shelfObservations), zoneMetrics: on(full.zoneMetrics), shopperPaths: on(full.shopperPaths), evidence: on(full.evidence), incidents: on(full.incidents), tasks: tasksOn(full, off) }
+    ? { ...full, shelfObservations: on(full.shelfObservations), zoneMetrics: on(full.zoneMetrics), shopperPaths: on(full.shopperPaths), evidence: on(full.evidence), incidents: on(full.incidents), tasks: tasksOn(full, off), ...(full.annotations ? { annotations: on(full.annotations) } : {}) }
     : full;
   const files: DayFiles = off.size ? { ...allFiles, records } : allFiles;
   const layout = records.storeLayout.data;
@@ -281,8 +288,20 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
   }
   const sourceCounts = new Map<string, IndexedDay["sources"][number]>();
   const taskList = records.tasks ?? [];
-  const all: AnyRecord[] = [records.storeLayout, ...records.shelfObservations, ...records.zoneMetrics, ...records.shopperPaths, ...evidenceList, ...incidentList, ...taskList];
-  const everything: AnyRecord[] = off.size ? [full.storeLayout, ...full.shelfObservations, ...full.zoneMetrics, ...full.shopperPaths, ...(full.evidence ?? []), ...(full.incidents ?? []), ...(full.tasks ?? [])] : all;
+  const annotationList = [...(records.annotations ?? [])].sort((a, b) => sec(a.time) - sec(b.time));
+  const annotationsAbout = new Map<string, OissRecord<AnnotationData>[]>();
+  const annotationsByFacing = new Map<string, { t: number[]; recs: OissRecord<AnnotationData>[] }>();
+  for (const r of annotationList) {
+    for (const id of r.data.about) annotationsAbout.set(id, [...(annotationsAbout.get(id) ?? []), r]);
+    const facing = r.data.location?.facing;
+    if (!facing) continue;
+    const series = annotationsByFacing.get(facing) ?? { t: [], recs: [] };
+    series.t.push(sec(r.time));
+    series.recs.push(r);
+    annotationsByFacing.set(facing, series);
+  }
+  const all: AnyRecord[] = [records.storeLayout, ...records.shelfObservations, ...records.zoneMetrics, ...records.shopperPaths, ...evidenceList, ...incidentList, ...taskList, ...annotationList];
+  const everything: AnyRecord[] = off.size ? [full.storeLayout, ...full.shelfObservations, ...full.zoneMetrics, ...full.shopperPaths, ...(full.evidence ?? []), ...(full.incidents ?? []), ...(full.tasks ?? []), ...(full.annotations ?? [])] : all;
   for (const r of everything) {
     const key = `${r.data.provenance.system}|${r.type}`;
     const entry = sourceCounts.get(key) ?? { system: r.data.provenance.system, vendor: r.data.provenance.vendor, type: r.type.replace(/^oiss\./, ""), records: 0, versions: [] };
@@ -349,6 +368,8 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
     streamTimes,
     byId: new Map(all.map((r) => [r.id, r])),
     evidence: new Map(evidenceList.map((r) => [r.id, r])),
+    annotationsAbout,
+    annotationsByFacing,
     incidents,
     incidentsByFixture,
     vendorAlertFor,
@@ -380,27 +401,22 @@ function tasksOn(full: DayFiles["records"], off: Set<string>): OissRecord<TaskDa
 
 export const ROBOT_SOURCE_SUFFIX = ":robot-1";
 export const LABEL_SOURCE_SUFFIX = ":esl";
-/** The store's second look: a vision model reading a shelf-camera frame of a facing two sources disagree about. */
+/** The store's second look: a vision model reading a picture of a facing, whose verdict is an Annotation on the reads it checks. */
 export const SECOND_LOOK_SOURCE_SUFFIX = ":second-look";
-/** The retailer's own namespace on a second look's record, for what OISS doesn't define: why the model said what it said. */
+/** The retailer's own namespace on a second look's record, for what OISS doesn't define: how it fits the facing's other records. */
 export const SECOND_LOOK_EXTENSION = "com.example.demogrocery";
 
-/** What a second look's model said it saw, from its record. */
-export function secondLookReason(r: OissRecord<ShelfObservationData>): string | undefined {
-  const data = r.data.extensions?.[SECOND_LOOK_EXTENSION]?.data as { reason?: unknown } | undefined;
-  return typeof data?.reason === "string" ? data.reason : undefined;
+/** What a second look's model said it saw, from its Annotation. */
+export function secondLookReason(r: OissRecord<AnnotationData>): string | undefined {
+  return r.data.note;
 }
 
-/** The latest second look at a disagreement's facing, taken since the disagreement began and by time t. */
-export function secondLookAt(day: IndexedDay, facing: number, since: number, t: number): OissRecord<ShelfObservationData> | undefined {
+/** The latest second look at a facing, taken since `since` and by time t. */
+export function secondLookAt(day: IndexedDay, facing: number, since: number, t: number): OissRecord<AnnotationData> | undefined {
   const v = day.facings[facing];
-  if (!v) return undefined;
-  for (let i = v.obs.length - 1; i >= 0; i--) {
-    const at = v.times[i]!;
-    if (at > t) continue;
-    if (at < since) break;
-    if (v.obs[i]!.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX)) return v.obs[i];
-  }
+  const series = v && day.annotationsByFacing.get(v.facing.id);
+  if (!series) return undefined;
+  for (let i = lastAtOrBefore(series.t, t); i >= 0 && series.t[i]! >= since; i--) if (series.recs[i]!.data.kind === "second_look" && series.recs[i]!.data.finding?.status) return series.recs[i];
   return undefined;
 }
 

@@ -671,8 +671,9 @@ function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolRe
         secondLook: (() => {
           const look = d.kind === "availability" ? secondLookAt(day, d.facing, g.first, t) : undefined;
           if (!look) return undefined;
-          const says = saidBy(d, look);
-          const agreesWith = look.data.status === d.robot.data.status ? "the shelf-scanning robot" : look.data.status === d.other.data.status ? `the ${sourceKind(d.other)}` : "neither";
+          const saw = look.data.finding?.status;
+          const says = saw ? STATUS_LABEL[saw].toLowerCase() : "no status";
+          const agreesWith = saw === d.robot.data.status ? "the shelf-scanning robot" : saw === d.other.data.status ? `the ${sourceKind(d.other)}` : "neither";
           return { says, at: clock(secondsOf(day, look.time)), id: look.id, model: look.data.provenance.model?.name, confidence: look.data.confidence, reason: secondLookReason(look), agreesWith, frame: look.data.evidence?.[0], crossCheck: (() => {
             const c = crossCheckOf(look);
             return c && { verdict: c.verdict, checks: c.checks.map((x) => ({ against: x.from, says: x.says, at: clock(secondsOf(day, x.at)), id: x.record, fits: x.agrees })) };
@@ -692,7 +693,7 @@ function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolRe
     answer: groups.length ? `${plural(counts.standing, "facing still has", "facings still have")} ${kind ? `a ${DISAGREEMENT_LABEL[kind]} disagreement` : "a disagreement between two sources"}; ${counts.settled} more settled on the robot's next pass.` : `No ${what} so far today.`,
     counts: { ...counts, byKind, bySources: byPair },
     disagreements: rows.slice(0, n).map((r) => r.row),
-    note: "Each pass of the shelf-scanning robot is checked against the latest report from the shelf cameras and the electronic shelf labels for the same facing; every vendor reports the same facing ids, so the check is a simple comparison. The records don't say which source is right or why two sources disagree, except for a shelf tag price, where matchesRegisterPrice says whose read matches the item master and readToCheck names the read to check. Don't guess beyond that: never say what is likely wrong or what likely needs fixing. Someone should look at a facing that is still disagreeing; routedTo is the team the store routes that kind of shelf work to. A row with secondLook had a third source look again: a vision model read a fresh shelf-camera frame of the facing. Say what it found, when, which source it agrees with and the model, and cite its record id; it is one more read, not proof, so a person should still confirm before acting. Its crossCheck says how the answer fits the facing's other records, none of them images: the latest restocking task and the latest shelf read since the disagreement. Say whether it fits them, and when the verdict is conflicts, name the record that doesn't fit and cite its id.",
+    note: "Each pass of the shelf-scanning robot is checked against the latest report from the shelf cameras and the electronic shelf labels for the same facing; every vendor reports the same facing ids, so the check is a simple comparison. The records don't say which source is right or why two sources disagree, except for a shelf tag price, where matchesRegisterPrice says whose read matches the item master and readToCheck names the read to check. Don't guess beyond that: never say what is likely wrong or what likely needs fixing. Someone should look at a facing that is still disagreeing; routedTo is the team the store routes that kind of shelf work to. A row with secondLook had a third source look again: a vision model read a fresh shelf-camera frame of the facing, and its record is an Annotation on the two reads, so it doesn't change either. Say what it found, when, which source it agrees with and the model, and cite its record id; it is one more read, not proof, so a person should still confirm before acting. Its crossCheck says how the answer fits the facing's other records, none of them images: the latest restocking task and the latest shelf read since the disagreement. Say whether it fits them, and when the verdict is conflicts, name the record that doesn't fit and cite its id.",
   };
 }
 
@@ -927,13 +928,13 @@ function lookAtShelfTool(day: IndexedDay, _t: number, _args: ToolArgs, ctx: Tool
     const read = o.target.record ? (day.byId.get(o.target.record) as OissRecord<ShelfObservationData> | undefined) : undefined;
     const base = { ...(v ? { ...itemOf(day, v), ...where(day, v) } : { facing: o.target.facing }), shelfReadChecked: read && { record: read.id, at: clock(secondsOf(day, read.time)), status: read.data.status && STATUS_LABEL[read.data.status], reportedBy: observer(read) } };
     if (!o.ok) return { ...base, look: "failed", why: o.error };
-    const c = crossCheckOf(o.observation);
+    const c = crossCheckOf(o.annotation);
     return {
       ...base,
       look: {
-        record: o.observation.id,
-        frame: o.evidence?.id ?? o.observation.data.evidence?.[0],
-        at: clock(secondsOf(day, o.observation.time)),
+        record: o.annotation.id,
+        frame: o.evidence?.id ?? o.annotation.data.evidence?.[0],
+        at: clock(secondsOf(day, o.annotation.time)),
         model: visionModelName(o.reply.model),
         saw: STATUS_LABEL[o.reply.status],
         confidence: o.reply.confidence,
@@ -955,7 +956,7 @@ function lookAtShelfTool(day: IndexedDay, _t: number, _args: ToolArgs, ctx: Tool
     answer,
     facings,
     refused: run.refused.length ? run.refused : undefined,
-    note: "Each look is a fresh frame from the facing's shelf camera, read by the vision model named; look.record is the ShelfObservation it made, which cites the frame. It is one more read, not proof: when it doesn't match the shelf read, a person should check before acting. crossCheck says how the look fits the facing's restocking task and any later read.",
+    note: "Each look is a fresh frame from the facing's shelf camera, read by the vision model named; look.record is the Annotation it made on the shelf read it checked, which cites the frame. A look doesn't change the facing's status: the shelf read still stands, and the look is one more opinion beside it, not proof. When it doesn't match the shelf read, say so and that a person should check before acting. crossCheck says how the look fits the facing's restocking task and any later read.",
   };
 }
 
@@ -1068,7 +1069,7 @@ export function runTool(day: IndexedDay, t: number, agent: AgentId, name: string
 /** Every record id that appears anywhere in a tool result, so an answer's citations can be checked. */
 export function idsIn(v: unknown, out = new Set<string>()): Set<string> {
   if (typeof v === "string") {
-    if (/^(so|zm|sp|ev|inc|task|ev-lp)-/.test(v)) out.add(v);
+    if (/^(so|zm|sp|ev|inc|task|ev-lp|an)-/.test(v)) out.add(v);
   } else if (Array.isArray(v)) v.forEach((x) => idsIn(x, out));
   else if (v && typeof v === "object") Object.values(v).forEach((x) => idsIn(x, out));
   return out;

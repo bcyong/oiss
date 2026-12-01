@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/annotation.schema.json",
+  "title": "OISS v0.3 Annotation data",
+  "description": "A comment on records that already exist, such as a second look at a shelf read or a review of an incident. subject is the id of the record it comments on, also the first id in about. An Annotation never changes the state of anything: the facing, incident or task its records are about keeps the state those records give it. See spec/record-types.md.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "defs.schema.json#/$defs/common"
+    }
+  ],
+  "properties": {
+    "about": {
+      "$ref": "defs.schema.json#/$defs/recordRefs",
+      "minItems": 1,
+      "description": "CloudEvents ids of the records it comments on. The first is the record's subject."
+    },
+    "kind": {
+      "$ref": "vocab.schema.json#/$defs/annotationKind"
+    },
+    "finding": {
+      "description": "What the annotator found, in the vocabulary of the records it comments on. Leave it out for a note with no finding.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "vocab.schema.json#/$defs/shelfStatus",
+          "description": "For a ShelfObservation: the on-shelf availability the annotator saw."
+        }
+      },
+      "additionalProperties": false
+    },
+    "agrees": {
+      "type": "boolean",
+      "description": "Whether the finding agrees with the records it comments on. Leave it out when it doesn't say."
+    },
+    "note": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "What the annotator saw or thinks, in a sentence or two."
+    }
+  },
+  "required": [
+    "about",
+    "kind"
+  ],
+  "unevaluatedProperties": false
+}

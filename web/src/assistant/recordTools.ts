@@ -1,4 +1,4 @@
-import { clock, lastAtOrBefore, SECOND_LOOK_SOURCE_SUFFIX, secondsOf, type IndexedDay } from "../day.ts";
+import { clock, lastAtOrBefore, secondsOf, type IndexedDay } from "../day.ts";
 import { TASK_KIND, typeName } from "../describe.ts";
 import type { AnyRecord, EvidenceData, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind, ZoneMetricData } from "../oiss.ts";
 import { MAX_LOOKS, type LookTarget } from "./look.ts";
@@ -12,7 +12,7 @@ import { getRecord, type Proposal, type ToolArgs, type ToolContext, type ToolRes
  * other stores. A figure the records don't give is reported as not given, never as zero.
  */
 
-const TYPES = ["StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task"];
+const TYPES = ["StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task", "Annotation"];
 /** The Task kinds the spec's vocabulary lists. */
 export const SPEC_TASK_KINDS: TaskKind[] = ["replenish", "recover", "fix_shelf_tag", "go_back", "open_lane", "review_exception", "cleanup", "other"];
 const OPEN_TASK = new Set(["open", "assigned", "in_progress"]);
@@ -67,6 +67,10 @@ function row(day: IndexedDay, r: AnyRecord): Record<string, unknown> {
     case "oiss.Evidence": {
       const d = r.data as { mediaType?: string; uri?: string };
       return { ...base, mediaType: d.mediaType, uri: d.uri };
+    }
+    case "oiss.Annotation": {
+      const d = r.data as { about?: string[]; kind?: string; finding?: { status?: string }; agrees?: boolean; note?: string };
+      return { ...base, about: d.about, kind: d.kind, found: d.finding?.status, agrees: d.agrees, note: d.note };
     }
     case "oiss.ShopperPath":
       // An anonymous path: where it was, never its points.
@@ -323,7 +327,6 @@ function notLookable(day: IndexedDay, ev: OissRecord<EvidenceData>): string | un
   return undefined;
 }
 
-const isLook = (r: AnyRecord) => r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX);
 
 /**
  * What look_at_evidence looks at: the image of the Evidence record named, or the one the ShelfObservation named
@@ -342,7 +345,7 @@ export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs):
       const why = notLookable(day, ev);
       if (why) return { targets: [], refused: [{ id, reason: why }] };
       // The latest read that cites this image, which the look checks.
-      const cites = arrived(day, t).filter((x): x is OissRecord<ShelfObservationData> => x.type === "oiss.ShelfObservation" && !isLook(x) && !!(x as OissRecord<ShelfObservationData>).data.evidence?.includes(id)).at(-1);
+      const cites = arrived(day, t).filter((x): x is OissRecord<ShelfObservationData> => x.type === "oiss.ShelfObservation" && !!(x as OissRecord<ShelfObservationData>).data.evidence?.includes(id)).at(-1);
       return { targets: [{ facing: ev.data.location.facing!, evidence: id, ...(cites ? { record: cites.id } : {}) }], refused };
     }
     if (r!.type === "oiss.ShelfObservation") {
@@ -357,7 +360,7 @@ export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs):
   for (const v of day.facings) {
     const i = lastAtOrBefore(v.statusTimes, t);
     const obs = i < 0 ? undefined : v.statusObs[i];
-    if (!obs || isLook(obs) || (obs.data.status !== "out_of_stock" && obs.data.status !== "low_stock")) continue;
+    if (!obs || (obs.data.status !== "out_of_stock" && obs.data.status !== "low_stock")) continue;
     const ev = imageOf(obs);
     if (ev) found.push({ at: v.statusTimes[i]!, out: obs.data.status === "out_of_stock", target: { facing: v.facing.id, evidence: ev.id, record: obs.id } });
   }
@@ -378,7 +381,7 @@ function lookAtEvidence(day: IndexedDay, ctx: ToolContext): ToolResult {
       recordChecked: read && { id: read.id, time: clock(secondsOf(day, read.time)), source: read.data.provenance.system, status: read.data.status },
     };
     if (!o.ok) return { ...base, look: "failed", why: o.error };
-    return { ...base, look: { id: o.observation.id, model: visionModelName(o.reply.model), status: o.reply.status, confidence: o.reply.confidence, reason: o.reply.reason, agreesWithRecord: read?.data.status ? read.data.status === o.reply.status : undefined } };
+    return { ...base, look: { id: o.annotation.id, model: visionModelName(o.reply.model), status: o.reply.status, confidence: o.reply.confidence, reason: o.reply.reason, agreesWithRecord: read?.data.status ? read.data.status === o.reply.status : undefined } };
   });
   const taken = run.outcomes.filter((o) => o.ok).length;
   const differ = looks.filter((l) => typeof l.look === "object" && l.look.agreesWithRecord === false).length;
@@ -387,7 +390,7 @@ function lookAtEvidence(day: IndexedDay, ctx: ToolContext): ToolResult {
     answer: nothing ?? [taken ? `A vision model read ${taken} image${taken === 1 ? "" : "s"} again; ${differ ? `${differ} ${differ === 1 ? "doesn't" : "don't"} match the record that cited ${differ === 1 ? "it" : "them"}` : "each matches the record that cited it"}.` : "No image could be read.", run.skipped.length ? `${run.skipped.length} more left out: a question takes at most ${MAX_LOOKS} looks.` : ""].filter(Boolean).join(" "),
     looks,
     refused: run.refused.length ? run.refused : undefined,
-    note: "look.id is the new ShelfObservation the look added, which cites the same Evidence. It is one more read of the same image, not proof: when it doesn't match, a person should check the image.",
+    note: "look.id is the Annotation the look added on the record it checked, which cites the same Evidence and leaves that record standing. It is one more read of the same image, not proof: when it doesn't match, a person should check the image.",
   };
 }
 

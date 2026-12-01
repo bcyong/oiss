@@ -25,11 +25,12 @@ EXPECTED = {
     "task-unknown-outcome.json": ("schema", "item_returned"),
     "extension-face-field.json": ("no-personal-data", "shopperFaceEmbedding"),
     "extension-reserved-namespace.json": ("schema", "oiss.shelfscan"),
-    "shelf-observation-unknown-version.json": ("unsupported-version", "0.3"),
+    "shelf-observation-unknown-version.json": ("unsupported-version", "0.4"),
+    "annotation-unknown-finding.json": ("schema", "half_full"),
     "vendor-record-type-phone-number.json": ("no-personal-data", "PhoneNumber"),
 }
 
-RECORD_TYPES = {"StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task"}
+RECORD_TYPES = {"StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task", "Annotation"}
 
 
 @pytest.fixture(scope="module")

@@ -1,12 +1,14 @@
 {
-  "oissversion": "0.2",
+  "oissversion": "0.3",
   "system": "Store Operations Assistant",
   "reads": [
     { "type": "oiss.StoreLayout", "versions": ["0.1", "0.2"] },
     { "type": "oiss.ShelfObservation", "versions": ["0.1", "0.2"] },
     { "type": "oiss.ZoneMetric", "versions": ["0.1", "0.2"] },
     { "type": "oiss.Incident", "versions": ["0.1", "0.2"] },
-    { "type": "oiss.Task", "versions": ["0.1", "0.2"] }
+    { "type": "oiss.Task", "versions": ["0.1", "0.2"] },
+    { "type": "oiss.Evidence", "versions": ["0.1", "0.2", "0.3"] },
+    { "type": "oiss.Annotation", "versions": ["0.3"] }
   ],
   "produces": [
     { "type": "oiss.Task", "versions": ["0.2"] }

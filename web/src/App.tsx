@@ -9,7 +9,7 @@ import { storyBeats, type Beat } from "./story.ts";
 import { VENDORS } from "./vendors.ts";
 import { CURRENT } from "./versions.ts";
 import { loadGoldenDay, simulateInBrowser } from "./load.ts";
-import type { AnyRecord, OissRecord, ShelfObservationData, ShelfStatus, TaskData, TaskState } from "./oiss.ts";
+import type { AnnotationData, AnyRecord, OissRecord, ShelfObservationData, ShelfStatus, TaskData, TaskState } from "./oiss.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Tour, tourSeen } from "./Tour.tsx";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
@@ -28,7 +28,7 @@ const SPEEDS = [
   { label: "15 min/s", value: 900 },
 ];
 
-const STREAM_TYPES = ["oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Evidence", "oiss.Incident", "oiss.Task"] as const;
+const STREAM_TYPES = ["oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Evidence", "oiss.Incident", "oiss.Task", "oiss.Annotation"] as const;
 
 /** An incident marker stays bright for this long after the alert arrives. */
 const RECENT_INCIDENT = 15 * 60;
@@ -77,9 +77,10 @@ function disagreementText(day: IndexedDay, d: Disagreement): string {
 const capital = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 /** What a second look found, and which of the two sources it agrees with. */
-function secondLookText(day: IndexedDay, d: Disagreement, r: OissRecord<ShelfObservationData>): string {
-  const said = r.data.status ? STATUS_LABEL[r.data.status].toLowerCase() : "no status";
-  const agrees = r.data.status === d.robot.data.status ? "the robot" : r.data.status === d.other.data.status ? observer(d.other) : null;
+function secondLookText(day: IndexedDay, d: Disagreement, r: OissRecord<AnnotationData>): string {
+  const saw = r.data.finding?.status;
+  const said = saw ? STATUS_LABEL[saw].toLowerCase() : "no status";
+  const agrees = saw === d.robot.data.status ? "the robot" : saw === d.other.data.status ? observer(d.other) : null;
   const by = visionModelName(r.data.provenance.model?.name).replace(/^NVIDIA /, "");
   return `Second look by ${by} at ${clockOf(day, r.time)}: ${said}${agrees ? `, as ${agrees} says` : ", unlike either"}`;
 }
@@ -425,7 +426,7 @@ export function App({ start }: { start?: AppStart } = {}) {
       lookSeq.current.set(key, seq);
       const look = await takeSecondLook(day, d, t, seq);
       setLooks((ls) => [...ls, look]);
-      setPinned(look.observation.id);
+      setPinned(look.annotation.id);
       setLooking(null);
     } catch (err) {
       setLooking({ key, error: err instanceof Error ? err.message : String(err) });
@@ -438,7 +439,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     const base = Math.max(lookSeq.current.get(key) ?? 0, looks.filter((l) => l.day === key).length);
     lookSeq.current.set(key, base + targets.length);
     const outcomes = await Promise.all(targets.map((target, i) => lookAtShelf(day, target, at, base + i + 1)));
-    const made = outcomes.flatMap((o) => (o.ok ? [{ day: key, observation: o.observation, ...(o.evidence ? { evidence: o.evidence } : {}) }] : []));
+    const made = outcomes.flatMap((o) => (o.ok ? [{ day: key, annotation: o.annotation, ...(o.evidence ? { evidence: o.evidence } : {}) }] : []));
     if (made.length) setLooks((ls) => [...ls, ...made]);
     return outcomes;
   };

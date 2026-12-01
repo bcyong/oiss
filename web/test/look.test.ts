@@ -11,7 +11,7 @@ import { ask, citations } from "../src/assistant/run.ts";
 import { COSMOS_MODEL, type SecondLookReply } from "../src/assistant/secondLookShared.ts";
 import { shelfLookTargets } from "../src/assistant/tools.ts";
 import { crossCheckOf } from "../src/crossCheck.ts";
-import { indexDay, type IndexedDay } from "../src/day.ts";
+import { indexDay, statusesAt, type IndexedDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import type { OissRecord, ShelfObservationData } from "../src/oiss.ts";
 import { makeChecker, type SchemaSet } from "../src/recordCheck.ts";
@@ -80,20 +80,30 @@ test("look_at_shelf looks at the top out-of-stock facings by default, or the fac
   assert.equal(named.refused[0]!.id, "Z99-X-S0-F00");
 });
 
-test("an agent's look is added as a second-look ShelfObservation with its frame, both valid, and cross-checked against the read it checks", () => {
+test("an agent's look is an Annotation on the read it checks, with its frame, both valid 0.3 records, and the read still stands", () => {
   const target = shelfLookTargets(day, T, {}).targets[0]!;
   const reply = { model: COSMOS_MODEL, status: "low_stock" as const, confidence: 0.8, reason: "A few units." };
   const look = lookRecords(day, { facing: target.facing, t: T, reply, seq: 4, lookedAgainAt: [target.record!], since: T - 600 });
-  assert.equal(look.observation.id, "so-20261117-look-004");
-  assert.equal(look.observation.subject, target.facing);
-  assert.deepEqual(look.observation.data.evidence, [look.evidence!.id]);
-  assert.ok(look.observation.source.endsWith(":second-look"));
-  assert.ok(crossCheckOf(look.observation), "the cross-check goes into the record");
-  assert.deepEqual(checkRecord(look.observation), []);
+  const a = look.annotation;
+  assert.equal(a.id, "an-20261117-look-004");
+  assert.equal(a.type, "oiss.Annotation");
+  assert.equal(a.subject, target.record, "it is about the shelf read, not the facing");
+  assert.deepEqual(a.data.about, [target.record]);
+  assert.deepEqual(a.data.finding, { status: "low_stock" });
+  assert.equal(a.data.agrees, false, "the read said out of stock");
+  assert.deepEqual(a.data.evidence, [look.evidence!.id]);
+  assert.ok(a.source.endsWith(":second-look"));
+  assert.ok(crossCheckOf(a), "the cross-check goes into the record");
+  assert.deepEqual(checkRecord(a), []);
   assert.deepEqual(checkRecord(look.evidence), []);
-  // The look becomes the facing's latest read, so the agents see it from then on.
+  // The facing keeps the status its own reads give it, so the next question still checks the same read.
   const after = indexDay(withSecondLooks(files, [look]));
-  assert.equal(shelfLookTargets(after, T, { facings: [target.facing] }).targets[0]!.record, look.observation.id);
+  const i = day.facingById.get(target.facing)!;
+  assert.equal(statusesAt(after, T)[i], "out_of_stock");
+  assert.equal(shelfLookTargets(after, T, { facings: [target.facing] }).targets[0]!.record, target.record);
+  assert.deepEqual(after.annotationsAbout.get(target.record!)!.map((x) => x.id), [a.id]);
+  // Writing it any other way breaks the rule that it starts with its subject.
+  assert.ok(checkRecord({ ...a, subject: target.facing }).some((p) => p.rule === "subject-matches-about"));
 });
 
 test("the agent's answer cites the look, which counts as a record the tools returned", async () => {
@@ -103,7 +113,7 @@ test("the agent's answer cites the look, which counts as a record the tools retu
   const looker = fakeLooker(day, "low_stock", seen);
   const wrapped: Looker = async (targets, at) => {
     const out = await looker(targets, at);
-    first = out.find((o): o is Extract<LookOutcome, { ok: true }> => o.ok)!.observation.id;
+    first = out.find((o): o is Extract<LookOutcome, { ok: true }> => o.ok)!.annotation.id;
     return out;
   };
   const a = await ask(day, T, "Are the empty shelves really empty?", answering(sent, () => first), undefined, undefined, undefined, undefined, { looker: wrapped });
@@ -136,12 +146,12 @@ test("a question takes at most three looks, and a page with no looker still answ
   assert.equal(seen.flat().length, MAX_LOOKS, "the three the question started with, and none after");
 
   const sent: StepRequest[] = [];
-  const a = await ask(day, T, "Are the empty shelves really empty?", answering(sent, () => "so-20261117-look-001"));
+  const a = await ask(day, T, "Are the empty shelves really empty?", answering(sent, () => "an-20261117-look-001"));
   const result = JSON.parse(sent.find((r) => r.step === "agent")!.messages.find((m) => m.role === "tool" && m.content.includes("look"))!.content as string);
   assert.equal(result.answer, "No look could be taken.", "and each row says why");
   assert.match(result.facings[0].why, /isn't connected/);
   assert.equal(a.models.vision, undefined);
-  assert.deepEqual(a.unverified, ["so-20261117-look-001"], "a look that wasn't taken can't be cited");
+  assert.deepEqual(a.unverified, ["an-20261117-look-001"], "a look that wasn't taken can't be cited");
 });
 
 // The Explorer: records read from files, the same day as a producer would export it.
@@ -172,9 +182,13 @@ test("a look at an image already in the records cites that image and makes no ne
   const o = await lookAt(imported, target, T, 1, { image: "data:image/jpeg;base64,AA==" }, says("in_stock"));
   if (!o.ok) throw new Error(o.error);
   assert.equal(o.evidence, undefined);
-  assert.deepEqual(o.observation.data.evidence, [target.evidence]);
-  assert.deepEqual(o.observation.data.window, imported.evidence.get(target.evidence!)!.data.window, "it describes the moment the image shows");
-  assert.deepEqual(checkRecord(o.observation), []);
+  assert.deepEqual(o.annotation.data.evidence, [target.evidence]);
+  assert.equal(o.annotation.subject, target.record);
+  assert.deepEqual(o.annotation.data.window, imported.evidence.get(target.evidence!)!.data.window, "it describes the moment the image shows");
+  assert.deepEqual(checkRecord(o.annotation), []);
+  // It doesn't go back and change what the facing read at the image's moment.
+  const after = indexDay(withSecondLooks(imported.files, [{ day: "x", annotation: o.annotation }].map((l) => ({ ...l, day: `${files.store}|${files.date}|${files.seed}` }))));
+  for (const s of [T - 3600, T]) assert.deepEqual(statusesAt(after, s), statusesAt(imported, s));
 
   const sent: StepRequest[] = [];
   const step = async (req: StepRequest): Promise<StepReply> => {

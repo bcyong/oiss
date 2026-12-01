@@ -242,7 +242,7 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
       const outcomes = !now.length ? [] : options.looker ? await options.looker(now, t).catch((err) => now.map((target) => ({ target, ok: false as const, error: err instanceof Error ? err.message : String(err) }))) : now.map((target) => ({ target, ok: false as const, error: "Looking at a shelf isn't connected on this page." }));
       for (const o of outcomes) if (o.ok) {
         models.vision = [...new Set([...(models.vision ?? []), o.reply.model])];
-        looked.push(o.observation.id, ...(o.evidence ? [o.evidence.id] : []));
+        looked.push(o.annotation.id, ...(o.evidence ? [o.evidence.id] : []));
       }
       ctx.looks = { outcomes, skipped: targets.slice(now.length), refused };
     }

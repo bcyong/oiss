@@ -104,6 +104,7 @@ function ruleProblems(record: Record<string, any>): Problem[] {
       if (!gtin.startsWith("02")) out.push({ path, message: `synthetic GTIN ${gtin} must use the GS1 restricted-circulation prefixes 20-29 (written 02... as 14 digits)`, rule: "synthetic-gtin" });
   if (type === "oiss.ShelfObservation" && data.location?.facing !== record.subject) out.push({ path: "data.location.facing", message: "must be present and equal subject (the facing id)", rule: "subject-matches-location" });
   else if (type === "oiss.ZoneMetric" && data.location?.zone !== record.subject) out.push({ path: "data.location.zone", message: "must be present and equal subject (the zone id)", rule: "subject-matches-location" });
+  else if (type === "oiss.Annotation" && (data as { about?: unknown[] }).about?.[0] !== record.subject) out.push({ path: "data.about", message: "must start with subject (the id of the record it comments on)", rule: "subject-matches-about" });
   else if (type === "oiss.StoreLayout") out.push(...storeLayoutProblems(record));
   else if (type === "oiss.ShopperPath") out.push(...shopperPathProblems(data));
   return out;

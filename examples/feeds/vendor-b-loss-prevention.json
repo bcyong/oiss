@@ -1,5 +1,5 @@
 {
-  "oissversion": "0.2",
+  "oissversion": "0.3",
   "system": "Mock loss prevention",
   "vendor": "Vendor B",
   "source": "urn:oiss:demo-001:mock-vendor-b:lp-alerts",

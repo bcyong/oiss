@@ -215,7 +215,7 @@ export function AssistantPanel({ day, t, onInspect, entries, setEntries, onAppro
           A small, fast NVIDIA Nemotron model hands each question to one agent, which reads the day's OISS records as they stood at the time shown and cites the records it used. A larger Nemotron writes the answer, and a content safety model screens the question and the answer.
         </p>
         <p>The store insights agent also compares this store with three other stores in its district, simulated on this page from the same floor plan.</p>
-        <p>Asked whether a shelf is really empty, an agent has an NVIDIA vision model look at a picture of it, at most three per question. Each look is added to the records as a shelf read from a third source, and the answer cites it.</p>
+        <p>Asked whether a shelf is really empty, an agent has an NVIDIA vision model look at a picture of it, at most three per question. Each look is added to the records as an Annotation beside the shelf read it checks, which it never overrides, and the answer cites it.</p>
         <p>Agents can propose shelf tasks. The store's rules check each one, and nothing is raised until you approve it. The assistant never acts toward a shopper.</p>
         <p>Each question is answered on its own. Pause playback to ask about one moment.</p>
       </details>

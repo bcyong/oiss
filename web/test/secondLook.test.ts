@@ -5,7 +5,7 @@ import { runDay } from "@oiss/sim";
 import { handleSecondLook, COSMOS_FULLNESS, COSMOS_MODEL, FALLBACK_TIMEOUT_MS, FIRST_TIMEOUT_MS, SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL, reasons, SECOND_LOOK_URL, parseObservation, parseVerdict, validateSecondLook } from "../src/assistant/secondLookProxy.ts";
 import type { SecondLookReply } from "../src/assistant/secondLookShared.ts";
 import { runTool } from "../src/assistant/tools.ts";
-import { disagreementsUpTo, groupDisagreements, indexDay, secondLookAt, secondLookReason, secondsOf } from "../src/day.ts";
+import { disagreementsUpTo, groupDisagreements, indexDay, secondLookAt, secondLookReason, secondsOf, statusesAt } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { secondLookRecords, withSecondLooks } from "../src/secondLook.ts";
 import { crossCheck, crossCheckOf, crossCheckText } from "../src/crossCheck.ts";
@@ -415,22 +415,32 @@ test("Cosmos gets 35 seconds before the fallback, and both fit in Netlify's 60",
 
 /** Only the fields a version's schema defines may appear, so a second look's record is a valid one. */
 function schemaKeys(file: string): string[] {
-  const s = JSON.parse(readFileSync(new URL(`../../schemas/v0.2/${file}`, import.meta.url), "utf8"));
+  const s = JSON.parse(readFileSync(new URL(`../../schemas/v0.3/${file}`, import.meta.url), "utf8"));
   return Object.keys(s.properties ?? {});
 }
 const COMMON = ["window", "location", "confidence", "provenance", "evidence", "extensions"];
 
-test("a second look comes back as a shelf observation from a third source, backed by its frame", () => {
+test("a second look comes back as an Annotation on the two reads that disagree, backed by its frame, and changes neither", () => {
   const g = availability.find((x) => x.latest.robot.data.status === "out_of_stock") ?? availability[0]!;
   const t = g.latest.t + 120;
-  const look = secondLookRecords(day, g.latest, t, { model: COSMOS_MODEL, status: "out_of_stock", confidence: 0.85, reason: "No units in the outline." }, 1);
-  const o = look.observation;
-  const ev = look.evidence;
-  for (const k of Object.keys(o.data)) assert.ok([...COMMON, ...schemaKeys("shelf-observation.schema.json")].includes(k), k);
+  // The model sides with the camera, against the robot's out-of-stock read.
+  const camera = g.latest.other.data.status!;
+  assert.notEqual(camera, "out_of_stock");
+  const look = secondLookRecords(day, g.latest, t, { model: COSMOS_MODEL, status: camera, confidence: 0.85, reason: "Units fill the outline." }, 1);
+  const o = look.annotation;
+  const ev = look.evidence!;
+  assert.equal(o.type, "oiss.Annotation");
+  assert.equal(o.oissversion, "0.3");
+  assert.equal(o.subject, g.latest.robot.id, "it is about the robot's read, not the facing");
+  assert.deepEqual(o.data.about, [g.latest.robot.id, g.latest.other.id]);
+  assert.equal(o.data.kind, "second_look");
+  assert.deepEqual(o.data.finding, { status: camera });
+  assert.equal(o.data.agrees, undefined, "the two reads disagree, so it doesn't say it agrees with them");
+  for (const k of Object.keys(o.data)) assert.ok([...COMMON, ...schemaKeys("annotation.schema.json")].includes(k), k);
   for (const k of Object.keys(ev.data)) assert.ok([...COMMON, ...schemaKeys("evidence.schema.json")].includes(k), k);
   for (const k of ["mediaType", "uri", "redaction", "retainUntil", "accessRoles", "window", "location"]) assert.ok(k in ev.data, k);
   assert.match(o.id, /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
-  assert.equal(o.data.location.camera, undefined, "the verdict is a third source, not the shelf camera");
+  assert.equal(o.data.location?.camera, undefined, "the verdict is a third source, not the shelf camera");
   assert.deepEqual(o.data.evidence, [ev.id]);
   assert.equal(secondsOf(day, o.time), Math.floor(t));
   assert.equal(o.time.slice(19), files.records.storeLayout.time.slice(19));
@@ -438,19 +448,23 @@ test("a second look comes back as a shelf observation from a third source, backe
 
   const after = indexDay(withSecondLooks(files, [look]));
   assert.equal(after.disagreements.length, day.disagreements.length, "a third source doesn't make new disagreements");
+  // The facing keeps the status its own reads give it: the look is beside them, not over them.
+  assert.deepEqual(statusesAt(after, t), statusesAt(day, t));
+  assert.deepEqual(after.timeline, day.timeline);
+  assert.deepEqual(after.annotationsAbout.get(g.latest.robot.id)!.map((a) => a.id), [o.id]);
   const found = secondLookAt(after, g.latest.facing, g.first, t)!;
   assert.equal(found.id, o.id);
-  assert.equal(secondLookReason(found), "No units in the outline.");
+  assert.equal(secondLookReason(found), "Units fill the outline.");
   assert.equal(secondLookAt(after, g.latest.facing, g.first, t - 1), undefined, "not before it was taken");
   assert.ok(after.evidence.get(ev.id));
-  assert.equal(withSecondLooks({ ...files, date: "2026-11-18" }, [look]).records.shelfObservations.length, files.records.shelfObservations.length, "a look stays with its own day");
+  assert.equal(withSecondLooks({ ...files, date: "2026-11-18" }, [look]).records.annotations, undefined, "a look stays with its own day");
 
   const r = runTool(after, t, "store_insights", "vendor_disagreements", { kind: "availability", limit: 20 }) as Record<string, any>;
   const row = r.disagreements.find((x: Record<string, any>) => x.secondLook);
   assert.ok(row, "the store insights agent sees the second look");
   assert.equal(row.secondLook.id, o.id);
   assert.equal(row.secondLook.model, COSMOS_MODEL);
-  assert.equal(row.secondLook.agreesWith, "the shelf-scanning robot");
+  assert.equal(row.secondLook.agreesWith, "the shelf cameras");
   assert.equal(row.secondLook.frame, ev.id);
   assert.match(r.note, /secondLook/);
   assert.ok(row.secondLook.crossCheck, "the agent sees the cross-check too");
@@ -479,7 +493,7 @@ test("a second look is cross-checked against the facing's restocking task and la
   for (const c of early.checks) assert.ok(secondsOf(day, c.at) <= milk.latest.t + 1, c.record);
   // And the check is kept on the second look's own record.
   const look = secondLookRecords(day, milk.latest, END, { model: SECOND_LOOK_MODEL, status: "out_of_stock", confidence: 0.9, reason: "Empty." }, 1);
-  assert.deepEqual(crossCheckOf(look.observation), empty);
+  assert.deepEqual(crossCheckOf(look.annotation), empty);
   assert.match(crossCheckText(day, empty), /^Fits the other records: the restocking task was cancelled for no stock in the backroom at 9:14 PM, and shelf camera shelf-cam-dairy-2 read out of stock at 8:45 PM\.$/);
 });
 

@@ -1,0 +1,14 @@
+{
+  "oissversion": "0.3",
+  "system": "Second look (in-house)",
+  "produces": [
+    { "type": "oiss.Annotation", "versions": ["0.3"] },
+    { "type": "oiss.Evidence", "versions": ["0.3"] }
+  ],
+  "reads": [
+    { "type": "oiss.StoreLayout", "versions": ["0.1", "0.2"] },
+    { "type": "oiss.ShelfObservation", "versions": ["0.1", "0.2"] },
+    { "type": "oiss.Evidence", "versions": ["0.1", "0.2"] }
+  ],
+  "contact": "Store systems team"
+}

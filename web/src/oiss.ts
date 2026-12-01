@@ -172,6 +172,23 @@ export interface TaskData {
   resolution?: { outcome: TaskOutcome; note?: string; resolvedBy?: string; resolvedAt?: string };
 }
 
+/** A comment on records that already exist (OISS 0.3). It never changes the state of what they describe. */
+export interface AnnotationData {
+  provenance: Provenance;
+  /** The records it comments on; the first is its subject. */
+  about: string[];
+  kind: "second_look" | "review" | "note";
+  /** What the annotator found, in the vocabulary of the records it comments on. */
+  finding?: { status?: ShelfStatus };
+  agrees?: boolean;
+  note?: string;
+  confidence?: number;
+  evidence?: string[];
+  window?: Window;
+  location?: { zone?: string; fixture?: string; shelf?: string; facing?: string; camera?: string };
+  extensions?: Record<string, { schema?: string; data: unknown }>;
+}
+
 export type TaskOutcome = "duplicate" | "resolved_elsewhere" | "no_backroom_stock" | "no_longer_needed" | "confirmed_loss" | "customer_paid" | "false_alarm" | "other";
 
 /** The retailer's item master. Not an OISS record: OISS refers to items by GTIN. */
@@ -192,6 +209,8 @@ export interface DayRecords {
   incidents?: OissRecord<IncidentData>[];
   /** Store tasks and every status change to them. Days written before M4 have none. */
   tasks?: OissRecord<TaskData>[];
+  /** Comments on other records, such as second looks at a shelf read. Only OISS 0.3 and later has them. */
+  annotations?: OissRecord<AnnotationData>[];
 }
 
 export type AnyRecord =
@@ -201,4 +220,5 @@ export type AnyRecord =
   | OissRecord<ShopperPathData>
   | OissRecord<EvidenceData>
   | OissRecord<IncidentData>
-  | OissRecord<TaskData>;
+  | OissRecord<TaskData>
+  | OissRecord<AnnotationData>;

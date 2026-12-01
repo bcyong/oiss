@@ -5,11 +5,11 @@
 import type { DayRecords, OissRecord } from "./oiss.ts";
 
 /** The OISS versions this demo can read, oldest first. */
-export const READS = ["0.1", "0.2"] as const;
+export const READS = ["0.1", "0.2", "0.3"] as const;
 /** The version the demo reads every record as. */
 export const CURRENT = READS[READS.length - 1]!;
 
-export const OISS_RECORD_TYPES = new Set(["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task"]);
+export const OISS_RECORD_TYPES = new Set(["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task", "oiss.Annotation"]);
 export const PRIVACY_CLASSES = ["operational", "aggregate", "anonymous_path", "restricted"] as const;
 export type PrivacyClass = (typeof PRIVACY_CLASSES)[number];
 
@@ -31,6 +31,7 @@ export function effectivePrivacy(r: Pick<OissRecord<unknown>, "type" | "oisspriv
  */
 const UPGRADES: Record<string, { to: string; step: <R extends OissRecord<unknown>>(r: R) => R }> = {
   "0.1": { to: "0.2", step: (r) => r },
+  "0.2": { to: "0.3", step: (r) => r },
 };
 
 /** Whether the demo can read a record: a version it knows, and an OISS type it knows. */
@@ -65,5 +66,6 @@ export function readable(records: DayRecords): DayRecords {
     evidence: keep(records.evidence),
     incidents: keep(records.incidents),
     tasks: keep(records.tasks),
+    ...(records.annotations ? { annotations: keep(records.annotations) } : {}),
   };
 }

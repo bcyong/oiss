@@ -40,7 +40,7 @@ Mode = Literal["producer", "reader"]
 #: The record types this validator knows, and the privacy classes. Both vocabularies are
 #: closed: a reader treats a type or class it doesn't know as restricted.
 OISS_RECORD_TYPES = frozenset(
-    f"oiss.{t}" for t in ("StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task")
+    f"oiss.{t}" for t in ("StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task", "Annotation")
 )
 PRIVACY_CLASSES = ("operational", "aggregate", "anonymous_path", "restricted")
 
@@ -285,6 +285,11 @@ def _rule_problems(record: dict) -> Iterator[Problem]:
 
     elif rtype == "oiss.StoreLayout":
         yield from _store_layout_problems(record)
+
+    elif rtype == "oiss.Annotation":
+        about = data.get("about") or []
+        if not about or about[0] != record["subject"]:
+            yield Problem("data.about", "must start with subject (the id of the record it comments on)", "subject-matches-about")
 
     elif rtype == "oiss.ShopperPath":
         yield from _shopper_path_problems(data)
