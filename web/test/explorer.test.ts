@@ -116,9 +116,14 @@ test("other record types are listed but not indexed, and anything else is skippe
   ]);
   assert.equal(data.other.length, 1);
   assert.equal(data.other[0]!.type, "com.example.FloorHazard");
-  assert.ok(data.notes.some((n) => /mock-vendor-a-shelf-scans\.ndjson: isn't OISS records/.test(n)));
-  assert.ok(data.problems.some((p) => /again\.jsonl: 1 record was already loaded/.test(p)));
+  const why = (reason: string) => data.unread.find((u) => u.reason === reason);
+  assert.match(why("not-a-record")!.message, /mock-vendor-a-shelf-scans\.ndjson: isn't OISS records/);
+  assert.equal(why("not-a-record")!.count, 2);
+  assert.ok(why("not-a-record")!.samples!.length > 0, "a sample of what was skipped");
+  assert.deepEqual(why("repeated-id")!.ids, ["vendor-1"]);
+  assert.deepEqual(why("unknown-type")!.ids, ["vendor-1"], "listed, but the agents don't read it");
   assert.ok(data.files, "a StoreLayout makes a day");
+  assert.equal(data.files!.records.zoneMetrics.length, 0);
 });
 
 test("the simulator's day loads from its files just as the sample day does", async () => {
@@ -139,4 +144,51 @@ test("the simulator's day loads from its files just as the sample day does", asy
   assert.deepEqual(read.records.map((x) => x.id), sample.records.map((x) => x.id));
   assert.equal(read.files!.itemMaster.items.length, golden.itemMaster.items.length);
   assert.equal(indexDay(read.files!).facings.length, indexDay(golden).facings.length);
+});
+
+test("records the agents can't read are listed, said why, and left out of what the agents read", async () => {
+  const zm = golden.records.zoneMetrics.slice(0, 3).map((r) => structuredClone(r));
+  zm[0]!.oissversion = "0.9";
+  const otherStore = { ...structuredClone(golden.records.storeLayout), id: "layout-elsewhere", oissstore: "store-elsewhere" };
+  const data = await readTexts([{ name: "store-layout.json", text: JSON.stringify(golden.records.storeLayout) }, { name: "other-layout.json", text: JSON.stringify(otherStore) }, { name: "zone-metrics.jsonl", text: jsonl(zm) + "{not json\n" }]);
+  const why = (reason: string) => data.unread.find((u) => u.reason === reason);
+  assert.deepEqual(why("unknown-version")!.ids, [zm[0]!.id]);
+  assert.match(why("unknown-version")!.message, /0\.9/);
+  assert.deepEqual(why("other-store")!.ids, ["layout-elsewhere"]);
+  assert.match(why("not-json")!.samples![0]!, /zone-metrics\.jsonl, line 4/);
+  assert.ok(data.problems.some((p) => /line 4: not JSON/.test(p)));
+  // Listed, all three ZoneMetrics, but the agents read only the two they can.
+  assert.equal(data.records.filter((r) => r.type === "oiss.ZoneMetric").length, 3);
+  assert.deepEqual(data.files!.records.zoneMetrics.map((r) => r.id), [zm[1]!.id, zm[2]!.id]);
+});
+
+test("several store days load one at a time, the biggest first, and any can be picked", async () => {
+  const next = runDay({ seed: 20261118, date: "2026-11-18" });
+  const days: DayFiles = { ...golden, records: { ...golden.records, zoneMetrics: [...golden.records.zoneMetrics, ...next.records.zoneMetrics.slice(0, 5)] } };
+  const texts = [{ name: "store-layout.json", text: JSON.stringify(golden.records.storeLayout) }, { name: "zone-metrics.jsonl", text: jsonl(days.records.zoneMetrics) }, { name: "tasks.jsonl", text: jsonl(golden.records.tasks!.slice(0, 3)) }];
+  const first = await readTexts(texts);
+  assert.deepEqual(first.days.map((d) => d.date), ["2026-11-17", "2026-11-18"]);
+  assert.equal(first.day, `${golden.store}|2026-11-17`);
+  assert.equal(first.files!.date, "2026-11-17");
+  assert.ok(first.records.every((r) => r.type === "oiss.StoreLayout" || r.time.startsWith("2026-11-17")));
+  const second = await readTexts(texts, { day: `${golden.store}|2026-11-18` });
+  assert.equal(second.files!.date, "2026-11-18");
+  assert.equal(second.records.filter((r) => r.type === "oiss.ZoneMetric").length, 5);
+  assert.ok(second.notes.some((n) => /2 store days were loaded/.test(n)));
+});
+
+test("each record's problems against its schema and the spec's rules are kept by id, and nothing stops it loading", async () => {
+  const { makeChecker } = await import("../src/recordCheck.ts");
+  const repo = resolve(import.meta.dirname, "../..");
+  const { readdirSync } = await import("node:fs");
+  const schemas = Object.fromEntries(readdirSync(resolve(repo, "schemas")).filter((d) => /^v\d+\.\d+$/.test(d)).map((d) => [d.slice(1), Object.fromEntries(readdirSync(resolve(repo, "schemas", d)).filter((f) => f.endsWith(".schema.json")).map((f) => [f, JSON.parse(readFileSync(resolve(repo, "schemas", d, f), "utf8"))]))]));
+  const check = makeChecker(schemas);
+  const zm = golden.records.zoneMetrics.slice(0, 2).map((r) => structuredClone(r));
+  zm[0]!.data.window = { start: zm[0]!.data.window.end, end: zm[0]!.data.window.start };
+  delete (zm[1]!.data as Partial<typeof zm[1]["data"]>).location;
+  const data = await readTexts([{ name: "store-layout.json", text: JSON.stringify(golden.records.storeLayout) }, { name: "zone-metrics.jsonl", text: jsonl(zm) }], { check });
+  assert.deepEqual(data.issues.get(zm[0]!.id)!.map((p) => p.rule), ["window-order"]);
+  assert.ok(data.issues.get(zm[1]!.id)!.some((p) => p.rule === "schema" && p.path === "data.location"));
+  assert.equal(data.issues.has(golden.records.storeLayout.id), false);
+  assert.equal(data.files!.records.zoneMetrics.length, 2, "both still load");
 });

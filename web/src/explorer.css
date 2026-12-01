@@ -292,3 +292,72 @@
   width: 100%;
   accent-color: var(--accent);
 }
+
+.ex-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.ex-day select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.ex-notread li {
+  margin-bottom: 4px;
+}
+
+.ex-samples {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  font-size: 0.85rem;
+}
+
+.ex-samples code {
+  overflow-wrap: anywhere;
+}
+
+.explorer .ex-chip-problem {
+  border-color: var(--out);
+}
+
+.ex-flag {
+  color: var(--out);
+  font-weight: 700;
+}
+
+.ex-issues {
+  border: 1px solid var(--out);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 0.92rem;
+}
+
+.ex-issues p {
+  margin: 0 0 4px;
+}
+
+.ex-issues ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.ex-issues code {
+  overflow-wrap: anywhere;
+}
+
+.explorer .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}

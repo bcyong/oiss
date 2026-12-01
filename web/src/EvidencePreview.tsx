@@ -184,7 +184,7 @@ function ClipPlayer({ clip, label }: { clip: ClipTruth; label: string }) {
   );
 }
 
-export function EvidencePreview({ day, evidence, observation, onInspect }: { day: IndexedDay; evidence: OissRecord<EvidenceData>; observation?: OissRecord<ShelfObservationData>; onInspect?: (id: string) => void }) {
+export function EvidencePreview({ day, evidence, observation, onInspect, mediaFor }: { day: IndexedDay; evidence: OissRecord<EvidenceData>; observation?: OissRecord<ShelfObservationData>; onInspect?: (id: string) => void; mediaFor?: (uri: string) => string | undefined }) {
   const d = evidence.data;
   const still = d.mediaType.startsWith("image/");
   // Records the Explorer read come from no simulator, so nothing is drawn for them: only the record says what was kept.
@@ -195,9 +195,13 @@ export function EvidencePreview({ day, evidence, observation, onInspect }: { day
   const clip = useCheckoutClip(day.files, simulated && !still ? alertIdOf(d.uri) : null, d.location.fixture, secondsOf(day, d.window.start), secondsOf(day, d.window.end));
   const kept = d.retainUntil ? new Date(d.retainUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : undefined;
   const viewers = (d.accessRoles ?? []).map(humanize).join(" and ").toLowerCase();
-  if (!simulated)
+  if (!simulated) {
+    // The file itself, when it was loaded with the records; otherwise only what the record says about it.
+    const media = mediaFor?.(d.uri);
     return (
       <figure className="evidence">
+        {media && d.mediaType.startsWith("image/") && <img className="ev-image" src={media} alt={`Evidence ${evidence.id}: ${d.mediaType} at ${clockOf(day, d.window.end)}`} />}
+        {media && d.mediaType.startsWith("video/") && <video className="ev-image" src={media} controls preload="metadata" aria-label={`Evidence ${evidence.id}: ${d.mediaType} from ${clockOf(day, d.window.start)}`} />}
         <figcaption>
           <span>
             {d.mediaType} from {clockOf(day, d.window.start)} to {clockOf(day, d.window.end)}, kept at <code>{d.uri}</code>
@@ -205,7 +209,7 @@ export function EvidencePreview({ day, evidence, observation, onInspect }: { day
             {kept ? `, kept until ${kept}` : ""}
             {viewers ? `, viewable by ${viewers}` : ""}.
           </span>
-          <span className="muted">The file itself isn't part of the records: an Evidence record says where it is kept and who may see it.</span>
+          <span className="muted">{media ? "The file loaded with the records at this address." : "The file itself isn't part of the records: an Evidence record says where it is kept and who may see it. Load it with the records to see it here."}</span>
           {onInspect && (
             <button type="button" className="link" onClick={() => onInspect(evidence.id)}>
               Inspect Evidence {evidence.id}
@@ -214,6 +218,7 @@ export function EvidencePreview({ day, evidence, observation, onInspect }: { day
         </figcaption>
       </figure>
     );
+  }
   if (d.mediaType.startsWith("video/")) {
     const seconds = (Date.parse(d.window.end) - Date.parse(d.window.start)) / 1000;
     return (

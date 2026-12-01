@@ -347,7 +347,7 @@ function Details({ day, record, onInspect, t }: { day: IndexedDay; record: AnyRe
   }
 }
 
-export function Inspector({ day, record, onInspect, onClose, following, t }: { day: IndexedDay; record: AnyRecord; onInspect: (id: string) => void; onClose?: () => void; following: boolean; /** The playback time, so a task's history stops there. */ t?: number }) {
+export function Inspector({ day, record, onInspect, onClose, following, t, mediaFor }: { day: IndexedDay; record: AnyRecord; /** A loaded image or clip for an Evidence record's uri, as an address the page can show (the Explorer's). */ mediaFor?: (uri: string) => string | undefined; onInspect: (id: string) => void; onClose?: () => void; following: boolean; /** The playback time, so a task's history stops there. */ t?: number }) {
   const [tab, setTab] = useState<"summary" | "json">("summary");
   const [copied, setCopied] = useState(false);
   const privacy = PRIVACY[effectivePrivacy(record)];
@@ -421,7 +421,7 @@ export function Inspector({ day, record, onInspect, onClose, following, t }: { d
               </>
             )}
           </dl>
-          {asEvidence && <EvidencePreview day={day} evidence={asEvidence} observation={observation} />}
+          {asEvidence && <EvidencePreview day={day} evidence={asEvidence} observation={observation} mediaFor={mediaFor} />}
           {vendorAlert && (
             <details className="vendor-raw">
               <summary>What Vendor B sent</summary>
@@ -434,7 +434,7 @@ export function Inspector({ day, record, onInspect, onClose, following, t }: { d
           {raw && <VendorRawView day={day} record={record} raw={raw} />}
           {evidenceIds.map((id) => {
             const ev = day.evidence.get(id);
-            return ev ? <EvidencePreview key={id} day={day} evidence={ev} observation={observation} onInspect={onInspect} /> : null;
+            return ev ? <EvidencePreview key={id} day={day} evidence={ev} observation={observation} onInspect={onInspect} mediaFor={mediaFor} /> : null;
           })}
         </>
       ) : (
