@@ -245,6 +245,8 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
   const now = `${clock(t)} on ${day.files.date}`;
   onProgress?.(`Asking the ${AGENTS[agent].name.toLowerCase()}`);
   let text = "";
+  // The last words the model wrote alongside a request for more tools, used if it never writes a full answer.
+  let lastWords = "";
   while (calls < LIMITS.maxModelCalls) {
     calls++;
     const final = calls === LIMITS.maxModelCalls;
@@ -260,10 +262,19 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
     models.agent = model ?? models.agent;
     if (checked) safety.answer = checked;
     const wanted = final ? [] : (message.tool_calls ?? []).slice(0, MAX_CALLS_PER_TURN);
+    const words = dropToolCitations(clean(message.content ?? ""));
     if (!wanted.length) {
-      text = dropToolCitations(clean(message.content ?? ""));
+      text = words;
       break;
     }
+    // An answer that comes with task proposals and nothing else is the answer: the proposals are made, and
+    // the model isn't asked again, since it would only say the same thing or nothing.
+    if (words && wanted.every((c) => c.function.name === "propose_task")) {
+      for (const c of wanted) await run(c.function.name, parseArgs(c.function.arguments));
+      text = words;
+      break;
+    }
+    if (words) lastWords = words;
     // Words the model wrote before asking for more tools aren't the answer.
     onDraft?.("");
     messages.push({ role: "assistant", content: message.content ?? null, tool_calls: wanted });
@@ -285,7 +296,7 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
       // The answer is already in hand; a failed follow-up only means no proposals.
     }
   }
-  text = dropProposalTalk(text);
+  text = dropProposalTalk(text) || dropProposalTalk(lastWords);
   if (!text) text = "I couldn't put an answer together from the records. Try asking a narrower question.";
   const cited = citations(text);
   return { question: q, t, agent, routedBy, text, tools, cited: cited.filter((id) => seen.has(id)), unverified: cited.filter((id) => !seen.has(id)), models, safety, proposals, turnedDown };

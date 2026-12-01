@@ -344,8 +344,9 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
         const calls = (msg.tool_calls ?? []).filter((c) => allowed.has(c.function.name)).slice(0, 6);
         let content = msg.content;
         let safety: SafetyCheck | undefined;
-        // An answer, as opposed to a request for more tools, is screened with the question it answers.
-        if (!calls.length && content?.trim()) {
+        // An answer, as opposed to a request for more tools, is screened with the question it answers. An answer
+        // that comes with task proposals is still an answer.
+        if (content?.trim() && calls.every((c) => c.function.name === "propose_task")) {
           const first = agentReq.messages[0]!;
           safety = await screen("answer", first.role === "user" ? first.content : "", content);
           if (safety?.verdict === "unsafe") content = BLOCKED_ANSWER;

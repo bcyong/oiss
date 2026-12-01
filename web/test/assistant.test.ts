@@ -278,6 +278,33 @@ test("a question runs the router, the starting tools, the model's tool calls and
   assert.equal(first.step === "agent" && first.messages[0]!.role, "user");
 });
 
+test("an answer that comes with task proposals stays the answer, and the model isn't asked again", async () => {
+  let agentSteps = 0;
+  const model = async (req: StepRequest): Promise<StepReply> => {
+    if (req.step === "route") return { message: { content: '{"agent":"availability"}' } };
+    agentSteps++;
+    const propose = { id: "p1", type: "function" as const, function: { name: "propose_task", arguments: '{"kind":"replenish","facing":"A04-L-S4-F01","reason":"Likely to run out"}' } };
+    return { message: { content: "Replenish the cranberry sauce first.", tool_calls: [propose] } };
+  };
+  const drafts: string[] = [];
+  const a = await ask(day, T, "What should we replenish first?", model, undefined, undefined, undefined, (d) => drafts.push(d));
+  assert.equal(a.text, "Replenish the cranberry sauce first.");
+  assert.equal(agentSteps, 1);
+  assert.ok(a.tools.some((u) => u.name === "propose_task"));
+  // The draft the visitor watched isn't wiped before the answer lands.
+  assert.ok(!drafts.includes(""));
+});
+
+test("words written alongside a request for more tools are kept if the model never writes a full answer", async () => {
+  const model = async (req: StepRequest): Promise<StepReply> => {
+    if (req.step === "route") return { message: { content: '{"agent":"availability"}' } };
+    if (req.final) return { message: { content: "" } };
+    return { message: { content: "Cereal is the most urgent.", tool_calls: [{ id: "c1", type: "function", function: { name: "store_summary", arguments: "{}" } }] } };
+  };
+  const a = await ask(day, T, "What should we replenish first?", model);
+  assert.equal(a.text, "Cereal is the most urgent.");
+});
+
 test("the last model call gets no tools, so a question always ends", async () => {
   let n = 0;
   const loop = async (req: StepRequest): Promise<StepReply> => {
