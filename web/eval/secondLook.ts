@@ -22,6 +22,7 @@ import { clock, disagreementsUpTo, groupDisagreements, indexDay } from "../src/d
 import type { DayFiles } from "../src/load.ts";
 import { closeUpRects, frameRects, frameStatus, frameTruth } from "../src/shelfFrame.ts";
 import { framePng, pngDataUrl } from "./png.ts";
+import { retryWhenLimited, waitNote } from "./backoff.ts";
 
 const key = process.env.NVIDIA_API_KEY;
 const cosmosUrl = process.env.COSMOS_URL;
@@ -60,7 +61,8 @@ for (const g of groups) {
   const close = closeUpRects(truth);
   const closeUp = pngDataUrl(framePng(close.rects, close.w, close.h));
   const started = Date.now();
-  const res = await handleSecondLook(new Request("https://check.invalid/api/second-look", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image, closeUp, item: item.name, category: item.category }) }), { key, model: process.env.NVIDIA_VISION_MODEL, cosmosUrl, cosmosKey: process.env.COSMOS_API_KEY, cosmosAccess });
+  // A 429 from NVIDIA (or the Cosmos server) isn't about the frame: wait with backoff and ask again.
+  const res = await retryWhenLimited(() => handleSecondLook(new Request("https://check.invalid/api/second-look", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image, closeUp, item: item.name, category: item.category }) }), { key, model: process.env.NVIDIA_VISION_MODEL, cosmosUrl, cosmosKey: process.env.COSMOS_API_KEY, cosmosAccess }), { limited: (r) => r.status === 429, onWait: (ms, wait) => console.log(waitNote("The vision model", ms, wait)) });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   const body = (await res.json()) as SecondLookReply | { code: string; error: string };
   if ("status" in body) {

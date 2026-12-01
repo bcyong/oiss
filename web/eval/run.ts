@@ -15,7 +15,8 @@
  * fails a check is asked once more, and the question counts as passed if the second answer passes; the log and
  * the job summary still show every first-try miss. A question whose model call runs past the server's time limit fails
  * outright, since a visitor would see that as an error; the log times every step, so a slow model shows before
- * it times out. About 30 model calls, and a safety check on each question and answer. Prints a table, adds it to the GitHub job summary when there is one, and exits
+ * it times out. A 429 (too many requests) from NVIDIA or a deployed site isn't held against a question: the
+ * step waits with backoff (15 s, doubling to 2 minutes, up to 8 times) and is asked again (see backoff.ts). About 30 model calls, and a safety check on each question and answer. Prints a table, adds it to the GitHub job summary when there is one, and exits
  * non-zero when an answer fails a check. Without a key it says so and exits zero, so a fork's pull
  * request isn't marked failed.
  */
@@ -25,10 +26,11 @@ import { simulatePeerStore } from "../src/peers.ts";
 import { SAMPLE_QUESTIONS } from "../src/assistant/agents.ts";
 import { DEFAULT_MODEL, FALLBACK_MODEL, handleAssistant, type StepRequest } from "../src/assistant/proxy.ts";
 import { handleForecast } from "../src/assistant/forecastProxy.ts";
-import { httpForecast, type Forecaster } from "../src/assistant/forecast.ts";
+import type { Forecaster } from "../src/assistant/forecast.ts";
 import { ask, AssistantError, httpStep, stepReply, type Step } from "../src/assistant/run.ts";
 import { clock, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
+import { retryWhenLimited, waitNote } from "./backoff.ts";
 import { checkAnswer, type Finding } from "./checks.ts";
 
 // The times of day to ask at, as hours: all of them unless EVAL_AT names some.
@@ -79,14 +81,18 @@ const answerModel = process.env.NVIDIA_MODEL || DEFAULT_MODEL;
 
 // The stock forecast goes to NVIDIA Kumo Relational the same way: in process, or through a deployed site.
 let forecastNote = "";
-const callForecast: Forecaster = url
-  ? httpForecast(url.replace(/\/api\/assistant\/?$/, "/api/forecast"))
-  : async (input) => {
-      const res = await handleForecast(new Request("https://eval.invalid/api/forecast", { method: "POST", headers: { "content-type": "application/json", "x-nf-client-connection-ip": `eval-forecast-${n}` }, body: JSON.stringify(input) }), { key, forecast: process.env.NVIDIA_FORECAST });
-      const body = (await res.json()) as { model: string; probabilities: (number | null)[]; error?: string };
-      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-      return body;
-    };
+// A 429 from Kumo, or from the site, is waited out and asked again (see backoff.ts).
+const forecastUrl = url?.replace(/\/api\/assistant\/?$/, "/api/forecast");
+const callForecast: Forecaster = async (input) => {
+  const send = () =>
+    forecastUrl
+      ? fetch(forecastUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })
+      : handleForecast(new Request("https://eval.invalid/api/forecast", { method: "POST", headers: { "content-type": "application/json", "x-nf-client-connection-ip": `eval-forecast-${n}` }, body: JSON.stringify(input) }), { key, forecast: process.env.NVIDIA_FORECAST });
+  const res = await retryWhenLimited(send, { limited: (r) => r.status === 429, onWait: (ms, wait) => console.log(waitNote("The forecast", ms, wait)) });
+  const body = (await res.json().catch(() => null)) as { model: string; probabilities: (number | null)[]; error?: string } | null;
+  if (!res.ok || !body || !Array.isArray(body.probabilities)) throw new Error(body?.error ?? `The forecast answered ${res.status}.`);
+  return body;
+};
 // What the forecast did, so a run shows whether Kumo answered at all.
 const forecaster: Forecaster = async (input) => {
   try {
@@ -131,21 +137,18 @@ for (const t of TIMES) {
       const res = await handleAssistant(new Request("https://eval.invalid/api/assistant", { method: "POST", headers: { "content-type": "application/json", "x-nf-client-connection-ip": `eval-${n}` }, body: JSON.stringify(req) }), { key, model: process.env.NVIDIA_MODEL, routerModel: process.env.NVIDIA_ROUTER_MODEL, safetyModel: process.env.NVIDIA_SAFETY_MODEL });
       return stepReply(res, onDraft);
     };
-    // A deployed site counts every step from this one machine against one visitor's limit (60 steps in 10
-    // minutes), which a full run passes. So wait out the site's own limit rather than fail the question; the wait
-    // isn't counted in the step's time.
-    const stepWithin = async (req: StepRequest, onDraft: (draft: string) => void, waited: () => void) => {
-      for (let waits = 0; ; waits++) {
-        try {
-          return await step(req, onDraft);
-        } catch (err) {
-          if (!url || !(err instanceof AssistantError && err.code === "rate_limited") || waits >= 10) throw err;
-          console.log("        waiting a minute for the site's per-visitor limit");
-          await new Promise((r) => setTimeout(r, 60_000));
+    // A 429 isn't about the answer: NVIDIA's rate limit (which runs close together pass), or a deployed site's
+    // per-visitor limit (60 steps in 10 minutes from this one machine). Either way, wait with backoff and ask
+    // again rather than fail the question; the wait isn't counted in the step's time.
+    const stepWithin = (req: StepRequest, onDraft: (draft: string) => void, waited: () => void) =>
+      retryWhenLimited(() => step(req, onDraft), {
+        limitedError: (err) => err instanceof AssistantError && err.code === "rate_limited",
+        onWait: (ms, wait) => console.log(waitNote(url ? "The site or NVIDIA" : "NVIDIA", ms, wait)),
+        sleep: async (ms) => {
+          await new Promise((r) => setTimeout(r, ms));
           waited();
-        }
-      }
-    };
+        },
+      });
     const attempt = async (): Promise<Row> => {
       try {
         const a = await ask(day, t, question, timed, undefined, loadPeers, forecaster);
