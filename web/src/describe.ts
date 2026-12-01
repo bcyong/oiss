@@ -172,7 +172,7 @@ export function summarize(day: IndexedDay, r: AnyRecord): string {
     }
     case "oiss.StoreLayout": {
       const d = (r as OissRecord<StoreLayoutData>).data;
-      return `Store layout and planogram ${d.planogramVersion}`;
+      return d.planogramVersion ? `Store layout and planogram ${d.planogramVersion}` : `Store layout of ${d.store?.name ?? r.oissstore}`;
     }
     default:
       return r.subject;

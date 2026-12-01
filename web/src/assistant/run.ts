@@ -24,7 +24,8 @@ export interface Answer {
   t: number;
   agent: AgentId;
   /** Whether the router chose the agent, or the page did by keyword because the router couldn't. */
-  routedBy: "model" | "keywords";
+  /** How the agent was picked: by the router model, by keywords when the router failed, or chosen by the page. */
+  routedBy: "model" | "keywords" | "chosen";
   text: string;
   tools: ToolUse[];
   /** Record ids the answer cites that the tools returned, and any it cites that they didn't. */
@@ -187,15 +188,27 @@ export function citations(text: string): string[] {
 /** Gets the other stores of the district, simulating them first if they aren't ready. */
 export type LoadPeers = () => Promise<PeerStore[]>;
 
-export async function ask(day: IndexedDay, t: number, question: string, step: Step, onProgress?: (note: string) => void, loadPeers?: LoadPeers, forecaster?: Forecaster, onDraft?: (text: string) => void): Promise<Answer> {
+export async function ask(day: IndexedDay, t: number, question: string, step: Step, onProgress?: (note: string) => void, loadPeers?: LoadPeers, forecaster?: Forecaster, onDraft?: (text: string) => void, options: { agent?: AgentId } = {}): Promise<Answer> {
   const q = question.trim().slice(0, LIMITS.maxQuestionChars);
   let calls = 0;
-  let agent: AgentId;
+  // Set below: by the page's choice, by the router, or by keywords.
+  let agent!: AgentId;
   let routedBy: Answer["routedBy"] = "model";
   const models: Answer["models"] = {};
   const safety: Answer["safety"] = {};
-  onProgress?.("Checking the question and choosing an agent");
-  try {
+  if (options.agent) {
+    // The page chose the agent: the question is only screened, with no router.
+    agent = options.agent;
+    routedBy = "chosen";
+    onProgress?.("Checking the question");
+    try {
+      calls++;
+      safety.question = (await step({ step: "screen", question: q })).safety;
+    } catch (err) {
+      if (err instanceof AssistantError && ["not_configured", "not_deployed", "rate_limited", "model_unavailable", "blocked"].includes(err.code)) throw err;
+    }
+  } else onProgress?.("Checking the question and choosing an agent");
+  if (!options.agent) try {
     calls++;
     const r = await step({ step: "route", question: q });
     agent = parseRoute(r.message.content ?? "", q);
@@ -285,7 +298,8 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
   }
   // Models often write "I'd propose…" without calling the tool, so an agent that can propose but didn't
   // gets one more turn that may only propose. Its words are dropped; the answer stays as written.
-  if (text && AGENTS[agent].tools.includes("propose_task") && !tools.some((u) => u.name === "propose_task") && calls < LIMITS.maxModelCalls) {
+  // The records agent proposes only when a record calls for it, so it isn't nudged.
+  if (text && agent !== "records" && AGENTS[agent].tools.includes("propose_task") && !tools.some((u) => u.name === "propose_task") && calls < LIMITS.maxModelCalls) {
     calls++;
     onProgress?.("Checking for shelf work to propose");
     const nudge: ChatMessage[] = [...messages, { role: "assistant", content: text }, { role: "user", content: PROPOSE_NUDGE }];

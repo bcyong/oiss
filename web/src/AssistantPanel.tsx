@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { clock, secondsOf, type IndexedDay } from "./day.ts";
-import { AGENTS, SAMPLE_QUESTIONS } from "./assistant/agents.ts";
+import { AGENTS, SAMPLE_QUESTIONS, type AgentId } from "./assistant/agents.ts";
 import { ask, AssistantError, httpStep, modelName, type Answer, type LoadPeers, type Step } from "./assistant/run.ts";
 import { httpForecast, type Forecaster } from "./assistant/forecast.ts";
 import { loadDistrict } from "./district.ts";
@@ -12,7 +12,7 @@ export type ProposalState = { state: "approving" } | { state: "dismissed" } | Ap
 
 export type ChatEntry = { id: number; question: string; t: number } & ({ state: "asking"; progress: string; draft?: string } | { state: "answered"; answer: Answer; decisions?: Record<string, ProposalState> } | { state: "failed"; code: string; error: string });
 
-const proposalKey = (p: Proposal) => `${p.kind}:${p.facing}`;
+const proposalKey = (p: Proposal) => `${p.kind}:${p.facing || JSON.stringify(p.location ?? {})}`;
 
 /** One line of an answer, with **bold**, *italics* and [record id] citations. A cited id opens the record when it exists by the time asked. */
 function inline(text: string, day: IndexedDay, t: number, onInspect: (id: string) => void, key: string): ReactNode[] {
@@ -80,7 +80,8 @@ function ProposalCard({ p, decision, t, onApprove, onDismiss, onInspect, disable
   return (
     <div className="proposal">
       <p className="proposal-title">
-        <b>{p.title}</b> <span className="time">for {p.team}</span>
+        <b>{p.title}</b>
+        {p.team && <span className="time"> for {p.team}</span>}
       </p>
       {p.reason && <p className="note">{p.reason}</p>}
       {!decision && (
@@ -97,7 +98,7 @@ function ProposalCard({ p, decision, t, onApprove, onDismiss, onInspect, disable
       {decision?.state === "dismissed" && <p className="note">Dismissed. Nothing was raised.</p>}
       {decision?.state === "approved" && (
         <p className="note ok">
-          Approved at {clock(decision.at)}. The store's task system raised{" "}
+          Approved at {clock(decision.at)}. {p.team ? "The store's task system raised " : "The Task record "}
           {decision.at <= t ? (
             <button type="button" className="link" onClick={() => onInspect(decision.taskId)}>
               {decision.taskId}
@@ -105,7 +106,7 @@ function ProposalCard({ p, decision, t, onApprove, onDismiss, onInspect, disable
           ) : (
             decision.taskId
           )}{" "}
-          and routed it to {p.team}. It's on the task board.
+          {p.team ? `and routed it to ${p.team}. It's on the task board.` : "was added to the records."}
         </p>
       )}
       {decision?.state === "rejected" && (
@@ -141,7 +142,7 @@ function modelsLine(a: Answer): string {
   return parts.join(" · ");
 }
 
-export function AssistantPanel({ day, t, onInspect, entries, setEntries, onApprove, step = httpStep(), loadPeers, forecaster = httpForecast() }: { day: IndexedDay; t: number; onInspect: (id: string) => void; entries: ChatEntry[]; setEntries: (f: (e: ChatEntry[]) => ChatEntry[]) => void; onApprove?: (p: Proposal) => Promise<Approval>; step?: Step; loadPeers?: LoadPeers; forecaster?: Forecaster }) {
+export function AssistantPanel({ day, t, onInspect, entries, setEntries, onApprove, step = httpStep(), loadPeers, forecaster = httpForecast(), agent, questions = SAMPLE_QUESTIONS }: { day: IndexedDay; t: number; onInspect: (id: string) => void; entries: ChatEntry[]; setEntries: (f: (e: ChatEntry[]) => ChatEntry[]) => void; onApprove?: (p: Proposal) => Promise<Approval>; step?: Step; loadPeers?: LoadPeers; forecaster?: Forecaster; /** Ask this agent directly instead of routing, as the Explorer does with its records agent. */ agent?: AgentId; /** The questions to suggest. */ questions?: string[] }) {
   const [draft, setDraft] = useState("");
   const date = day.files.date;
   const peers: LoadPeers = loadPeers ?? (() => loadDistrict(date));
@@ -194,6 +195,7 @@ export function AssistantPanel({ day, t, onInspect, entries, setEntries, onAppro
           written = text;
           asking();
         },
+        { agent },
       );
       update({ id, question: q, t, state: "answered", answer });
     } catch (err) {
@@ -215,7 +217,7 @@ export function AssistantPanel({ day, t, onInspect, entries, setEntries, onAppro
       </details>
       {!entries.length && (
         <div className="samples">
-          {SAMPLE_QUESTIONS.map((q) => (
+          {questions.map((q) => (
             <button key={q} type="button" onClick={() => submit(q)} disabled={busy}>
               {q}
             </button>

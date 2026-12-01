@@ -61,6 +61,8 @@ export const TIMING: Timing = { routeMs: 30_000, safetyMs: 10_000, firstTokenMs:
 
 export type StepRequest =
   | { step: "route"; question: string }
+  /** Only the safety check of the question, for an agent asked directly (the Explorer's records agent). */
+  | { step: "screen"; question: string }
   | { step: "agent"; agent: AgentId; store: string; now: string; messages: ChatMessage[]; final?: boolean };
 
 export interface ToolCall {
@@ -118,9 +120,9 @@ const plain = (v: unknown, max: number) => typeof v === "string" && v.length > 0
 export function validate(body: unknown): StepRequest | string {
   if (!body || typeof body !== "object") return "Send a JSON object.";
   const b = body as Record<string, unknown>;
-  if (b.step === "route") {
+  if (b.step === "route" || b.step === "screen") {
     if (typeof b.question !== "string" || !b.question.trim() || b.question.length > LIMITS.maxQuestionChars) return `Ask a question of at most ${LIMITS.maxQuestionChars} characters.`;
-    return { step: "route", question: b.question };
+    return { step: b.step, question: b.question };
   }
   if (b.step !== "agent") return "Unknown step.";
   if (!(AGENT_IDS as unknown[]).includes(b.agent)) return "Unknown agent.";
@@ -165,6 +167,7 @@ export function validate(body: unknown): StepRequest | string {
 /** The request to the model for one step. */
 export function modelRequest(req: StepRequest, model: string): Record<string, unknown> {
   const common = { model, temperature: 0.2, top_p: 0.9, stream: false, chat_template_kwargs: { enable_thinking: false } };
+  if (req.step === "screen") throw new Error("A screen step asks no model but the safety model.");
   if (req.step === "route") {
     return { ...common, max_tokens: 40, messages: [{ role: "system", content: routerPrompt() }, { role: "user", content: req.question }] };
   }
@@ -274,6 +277,14 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
     const code = res.status === 429 ? "rate_limited" : res.status === 401 || res.status === 403 ? "not_configured" : "upstream";
     return { status: res.status === 429 ? 429 : 502, code, error: code === "not_configured" ? "The model provider turned the site's API key down." : `The model provider answered ${res.status}.` };
   };
+
+  // An agent asked directly still has its question screened, with no routing model.
+  if (req.step === "screen") {
+    const asked = await screen("question", req.question);
+    if (asked?.verdict === "unsafe") return json(422, { code: "blocked", error: "The safety check turned this question down.", safety: asked });
+    const reply: StepReply = { message: { content: null }, ...(asked ? { safety: asked } : {}) };
+    return json(200, reply);
+  }
 
   if (req.step === "route") {
     // A small, fast model routes, and falls back once to the large one if NVIDIA has retired it. The question

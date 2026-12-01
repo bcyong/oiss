@@ -1,5 +1,5 @@
 /**
- * Exports second-look cases for oiss-metropolis-lab's local-cosmos/score.py: for each seed, every availability disagreement on that
+ * Exports second-look cases as cases.json and PNG frames, for scoring a vision model outside the site: for each seed, every availability disagreement on that
  * simulated day, picked, drawn and worded exactly as eval/secondLook.ts does for the live check.
  *
  *   npm run export:cases -w web -- <out-dir> <date> <seed> [<seed> ...]

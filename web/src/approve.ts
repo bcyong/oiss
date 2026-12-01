@@ -2,7 +2,7 @@ import type { Injection, RequestedTask } from "@oiss/sim";
 import type { IndexedDay } from "./day.ts";
 import type { DayFiles } from "./load.ts";
 import type { OissRecord, TaskData } from "./oiss.ts";
-import { ASSISTANT_CREATOR, decideTask, type Proposal } from "./assistant/tools.ts";
+import { ASSISTANT_CREATOR, decideTask, type Proposal, type ProposalKind } from "./assistant/tools.ts";
 
 /**
  * The last steps of a proposed task, after the store manager approves it, the way NVIDIA's Multi-Agent
@@ -21,7 +21,8 @@ export async function approveTask(day: IndexedDay, t: number, p: Proposal, simul
   const at = Math.floor(t);
   const d = decideTask(day, at, p.kind, p.facing);
   if (d.decision === "rejected") return { result: { state: "rejected", reason: d.reason, openTask: d.openTask, at } };
-  const ask: RequestedTask = { kind: p.kind, facing: p.facing, t: at, basedOn: [d.proposal.basedOn], createdBy: ASSISTANT_CREATOR };
+  // The demo's agents propose only replenish, go-back and shelf-tag tasks (PROPOSAL_KINDS).
+  const ask: RequestedTask = { kind: p.kind as ProposalKind, facing: p.facing, t: at, basedOn: [d.proposal.basedOn], createdBy: ASSISTANT_CREATOR };
   const injections: Injection[] = (day.files.injected ?? []).map((f) => ({ kind: f.kind, facing: f.facing, t: f.start }));
   const files = await simulate(day.files.seed, day.files.date, injections, [...(day.files.requested ?? []), ask]);
   const raised = (files.records.tasks as OissRecord<TaskData>[]).find((r) => r.data.createdBy === ASSISTANT_CREATOR && r.data.kind === p.kind && r.data.location.facing === p.facing && r.data.state === "open" && Math.round((Date.parse(r.time) - day.midnightMs) / 1000) === at);

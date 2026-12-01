@@ -116,7 +116,7 @@ for (const t of TIMES) {
     const timed: Step = async (req: StepRequest, onDraft) => {
       let started = Date.now();
       let firstWords: number | undefined;
-      const name = req.step === "route" ? "route" : req.messages.at(-1)?.role === "user" && req.messages.length > 1 ? "propose" : req.final ? "final" : "agent";
+      const name = req.step === "route" || req.step === "screen" ? req.step : req.messages.at(-1)?.role === "user" && req.messages.length > 1 ? "propose" : req.final ? "final" : "agent";
       const record = (extra: { model?: string; error?: string }) => stepTimes.push({ question, time: clock(t), step: name, seconds: (Date.now() - started) / 1000, firstWords, ...extra });
       try {
         const reply = await stepWithin(req, (draft) => {

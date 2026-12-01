@@ -173,7 +173,8 @@ function ClipPlayer({ clip, label }: { clip: ClipTruth; label: string }) {
       <canvas ref={canvas} className="ev-image" width={FRAME_W} height={FRAME_H} role="img" aria-label={label} onClick={toggle} />
       <div className="clip-controls">
         <button type="button" className="clip-play" onClick={toggle} aria-label={playing ? "Pause the clip" : "Play the clip"}>
-          {playing ? "❚❚" : "▶"}
+          {/* Drawn, not a text glyph, so it is centered alike everywhere and never shows as an emoji. */}
+          <svg viewBox="0 0 12 12" aria-hidden="true">{playing ? <path d="M2 1h3v10H2zM7 1h3v10H7z" /> : <path d="M3 1l8 5-8 5z" />}</svg>
         </button>
         <input type="range" min={0} max={length} step={0.1} value={offset} aria-label="Position in the clip" onChange={(e) => (setPlaying(false), setOffset(Number(e.target.value)))} />
         <span className="clip-time">
@@ -184,15 +185,41 @@ function ClipPlayer({ clip, label }: { clip: ClipTruth; label: string }) {
   );
 }
 
-export function EvidencePreview({ day, evidence, observation, onInspect }: { day: IndexedDay; evidence: OissRecord<EvidenceData>; observation?: OissRecord<ShelfObservationData>; onInspect?: (id: string) => void }) {
+export function EvidencePreview({ day, evidence, observation, onInspect, mediaFor }: { day: IndexedDay; evidence: OissRecord<EvidenceData>; observation?: OissRecord<ShelfObservationData>; onInspect?: (id: string) => void; mediaFor?: (uri: string) => string | undefined }) {
   const d = evidence.data;
   const still = d.mediaType.startsWith("image/");
+  // Records the Explorer read come from no simulator, so nothing is drawn for them: only the record says what was kept.
+  const simulated = day.files.origin !== "imported";
   // The store is simulated, so a still is drawn from the simulator's own shelf at the moment it was taken.
-  const picture = useShelfPicture(day.files, still ? d.location.facing : undefined, secondsOf(day, d.window.end));
+  const picture = useShelfPicture(day.files, simulated && still ? d.location.facing : undefined, secondsOf(day, d.window.end));
   // A clip is drawn from the simulator's own checkout over the clip's window.
-  const clip = useCheckoutClip(day.files, still ? null : alertIdOf(d.uri), d.location.fixture, secondsOf(day, d.window.start), secondsOf(day, d.window.end));
-  const kept = new Date(d.retainUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-  const viewers = d.accessRoles.map(humanize).join(" and ").toLowerCase();
+  const clip = useCheckoutClip(day.files, simulated && !still ? alertIdOf(d.uri) : null, d.location.fixture, secondsOf(day, d.window.start), secondsOf(day, d.window.end));
+  const kept = d.retainUntil ? new Date(d.retainUntil).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : undefined;
+  const viewers = (d.accessRoles ?? []).map(humanize).join(" and ").toLowerCase();
+  if (!simulated) {
+    // The file itself, when it was loaded with the records; otherwise only what the record says about it.
+    const media = mediaFor?.(d.uri);
+    return (
+      <figure className="evidence">
+        {media && d.mediaType.startsWith("image/") && <img className="ev-image" src={media} alt={`Evidence ${evidence.id}: ${d.mediaType} at ${clockOf(day, d.window.end)}`} />}
+        {media && d.mediaType.startsWith("video/") && <video className="ev-image" src={media} controls preload="metadata" aria-label={`Evidence ${evidence.id}: ${d.mediaType} from ${clockOf(day, d.window.start)}`} />}
+        <figcaption>
+          <span>
+            {d.mediaType} from {clockOf(day, d.window.start)} to {clockOf(day, d.window.end)}, kept at <code>{d.uri}</code>
+            {d.redaction ? `. ${humanize(d.redaction)}` : ""}
+            {kept ? `, kept until ${kept}` : ""}
+            {viewers ? `, viewable by ${viewers}` : ""}.
+          </span>
+          <span className="muted">{media ? "The file loaded with the records at this address." : "The file itself isn't part of the records: an Evidence record says where it is kept and who may see it. Load it with the records to see it here."}</span>
+          {onInspect && (
+            <button type="button" className="link" onClick={() => onInspect(evidence.id)}>
+              Inspect Evidence {evidence.id}
+            </button>
+          )}
+        </figcaption>
+      </figure>
+    );
+  }
   if (d.mediaType.startsWith("video/")) {
     const seconds = (Date.parse(d.window.end) - Date.parse(d.window.start)) / 1000;
     return (

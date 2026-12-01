@@ -9,14 +9,15 @@ import { inline, renderMarkdown, slug, tocHtml } from "../site/markdown.ts";
 
 const repo = resolve(import.meta.dirname, "../..");
 
-test("the header has RFC, Schemas and Demo on the left and GitHub on the right, all on the site", () => {
+test("the header has RFC, Schemas, Demo and Explorer on the left and GitHub on the right, all on the site", () => {
   const html = siteHeader("/demo/index.html", "#root");
   const nav = /<nav aria-label="Main">([\s\S]*?)<\/nav>/.exec(html)![1]!;
-  assert.deepEqual([...nav.matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]), ["RFC", "Schemas", "Demo"]);
+  assert.deepEqual([...nav.matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]), ["RFC", "Schemas", "Demo", "Explorer"]);
   assert.match(html.split("</nav>")[1]!, /class="topbar-gh" href="\/github\/"[^>]*>GitHub</);
   for (const [, href] of html.matchAll(/href="([^"]+)"/g)) assert.match(href!, /^[/#]/, `${href} leaves the site`);
   assert.match(html, /href="\/demo\/" aria-current="page"/);
   assert.match(html, /href="#root">Skip/);
+  assert.match(siteHeader("/explorer/index.html"), /href="\/explorer\/" aria-current="page"/);
 });
 
 test("each page knows which header link is its own", () => {
@@ -33,7 +34,7 @@ test("the footer links stay on the site", () => {
 });
 
 test("every page carries the shared header", () => {
-  for (const page of ["index.html", "rfc/index.html", "demo/index.html", "spec/index.html", "github/index.html"]) {
+  for (const page of ["index.html", "rfc/index.html", "demo/index.html", "explorer/index.html", "spec/index.html", "github/index.html"]) {
     const html = readFileSync(resolve(repo, "web", page), "utf8");
     assert.match(html, /<!--site-header(:#[\w-]+)?-->/, page);
     assert.match(html, /href="\/src\/site\.css"/, page);
@@ -97,7 +98,7 @@ const anchors = (html: string) => [...html.matchAll(/<a\b[^>]*>/gi)].map((m) => 
 test("every page as built opens each external link in a new tab", () => {
   const plugin = sitePages(repo);
   const hook = plugin.transformIndexHtml as { handler: (html: string, ctx: { path: string }) => string };
-  for (const page of ["index.html", "rfc/index.html", "demo/index.html", "spec/index.html", "github/index.html"]) {
+  for (const page of ["index.html", "rfc/index.html", "demo/index.html", "explorer/index.html", "spec/index.html", "github/index.html"]) {
     const html = hook.handler(readFileSync(resolve(repo, "web", page), "utf8"), { path: `/${page}` });
     const external = anchors(html).filter((a) => /href="https?:/.test(a));
     if (page === "index.html" || page === "github/index.html" || page === "rfc/index.html") assert.ok(external.length > 0, page);

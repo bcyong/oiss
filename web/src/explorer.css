@@ -1,0 +1,368 @@
+/* The OISS Explorer: loading records, the list of them, and the inspector and the assistant beside it. */
+
+.explorer {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 24px 48px;
+  color: var(--text);
+}
+
+.ex-head h1 {
+  margin: 0 0 6px;
+  font-size: 1.6rem;
+}
+
+.ex-head .lede {
+  margin: 0 0 18px;
+  max-width: 70ch;
+  color: var(--muted);
+}
+
+/* Only the Explorer's own controls: the record inspector, evidence player and assistant it reuses keep their own styles. */
+:is(.ex-loader, .ex-tabs, .ex-filters) button, .explorer .ex-more {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+:is(.ex-loader, .ex-tabs, .ex-filters) button:hover:not(:disabled),
+.explorer .ex-more:hover {
+  border-color: var(--accent);
+}
+
+:is(.ex-loader, .ex-tabs, .ex-filters) button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.explorer .btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.explorer .muted {
+  color: var(--muted);
+}
+
+.ex-loader {
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--panel);
+}
+
+.ex-loader.dragging {
+  border-color: var(--accent);
+  border-style: solid;
+}
+
+.ex-load-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ex-paste {
+  margin-top: 10px;
+}
+
+.ex-paste summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.ex-paste label {
+  display: block;
+  margin: 8px 0 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.ex-paste textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+
+.ex-failure,
+.ex-problem {
+  color: var(--out);
+}
+
+.ex-summary {
+  margin: 14px 0 10px;
+}
+
+.ex-summary p {
+  margin: 0 0 6px;
+}
+
+.ex-summary details summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.ex-summary ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 0.92rem;
+}
+
+.ex-body {
+  display: grid;
+  grid-template-columns: minmax(340px, 5fr) minmax(360px, 6fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .ex-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ex-list,
+.ex-side {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.ex-side {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+
+.ex-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.explorer .ex-chip {
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.85rem;
+}
+
+.ex-chip span {
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+.explorer .ex-chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.ex-chip[aria-pressed="true"] span {
+  color: inherit;
+}
+
+.ex-search {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+}
+
+.ex-count {
+  margin: 8px 0;
+  font-size: 0.88rem;
+}
+
+.ex-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.explorer .ex-row {
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 5.5em 9.5em 1fr;
+  grid-template-areas: "time type what" ". id id";
+  gap: 0 8px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 7px 6px;
+  background: transparent;
+}
+
+.explorer .ex-row:hover {
+  background: var(--bg);
+}
+
+.explorer .ex-row[aria-current="true"] {
+  background: var(--bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ex-time {
+  grid-area: time;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ex-type {
+  grid-area: type;
+  font-weight: 600;
+}
+
+.ex-what {
+  grid-area: what;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-id {
+  grid-area: id;
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.ex-more {
+  margin-top: 10px;
+  width: 100%;
+}
+
+.ex-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.explorer .ex-tabs button[aria-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.ex-empty {
+  padding: 12px 4px;
+}
+
+.ex-raw h2 {
+  font-size: 1.05rem;
+  margin: 0 0 4px;
+}
+
+.ex-raw pre {
+  font: 0.8rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px;
+  overflow: auto;
+  max-height: 70vh;
+}
+
+.ex-asof {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 0.92rem;
+}
+
+.ex-asof input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.ex-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.ex-day select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.ex-notread li {
+  margin-bottom: 4px;
+}
+
+.ex-samples {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  font-size: 0.85rem;
+}
+
+.ex-samples code {
+  overflow-wrap: anywhere;
+}
+
+.explorer .ex-chip-problem {
+  border-color: var(--out);
+}
+
+.ex-flag {
+  color: var(--out);
+  font-weight: 700;
+}
+
+.ex-issues {
+  border: 1px solid var(--out);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 0.92rem;
+}
+
+.ex-issues p {
+  margin: 0 0 4px;
+}
+
+.ex-issues ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.ex-issues code {
+  overflow-wrap: anywhere;
+}
+
+.ex-notread .link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
