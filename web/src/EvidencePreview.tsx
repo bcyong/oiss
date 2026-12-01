@@ -173,7 +173,8 @@ function ClipPlayer({ clip, label }: { clip: ClipTruth; label: string }) {
       <canvas ref={canvas} className="ev-image" width={FRAME_W} height={FRAME_H} role="img" aria-label={label} onClick={toggle} />
       <div className="clip-controls">
         <button type="button" className="clip-play" onClick={toggle} aria-label={playing ? "Pause the clip" : "Play the clip"}>
-          {playing ? "❚❚" : "▶"}
+          {/* Drawn, not a text glyph, so it is centered alike everywhere and never shows as an emoji. */}
+          <svg viewBox="0 0 12 12" aria-hidden="true">{playing ? <path d="M2 1h3v10H2zM7 1h3v10H7z" /> : <path d="M3 1l8 5-8 5z" />}</svg>
         </button>
         <input type="range" min={0} max={length} step={0.1} value={offset} aria-label="Position in the clip" onChange={(e) => (setPlaying(false), setOffset(Number(e.target.value)))} />
         <span className="clip-time">
