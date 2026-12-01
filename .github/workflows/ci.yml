@@ -71,4 +71,4 @@ jobs:
       - name: Every generated record is valid OISS
         run: |
           pip install -e validator
-          oiss-validate -q web/public/data/demo-001/2026-11-17/store-layout.json web/public/data/demo-001/2026-11-17/*.jsonl
+          oiss-validate -q web/public/data/demo-001/2026-11-17/store-layout.json web/public/data/demo-001/2026-11-17/store-profile.json web/public/data/demo-001/2026-11-17/*.jsonl

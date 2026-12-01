@@ -39,6 +39,36 @@
       "bytes": 616661,
       "sha256": "28513a5188016864e2e6af2772f9e71e5c7e0fbdc1915b21bbf12cd2bce014a4"
     },
+    "items.jsonl": {
+      "records": 1010,
+      "bytes": 613949,
+      "sha256": "7e56895372ef4a4f39be66404977e81cc9644a1cc44c0a175bfc49ab773910c7"
+    },
+    "prices.jsonl": {
+      "records": 1046,
+      "bytes": 668865,
+      "sha256": "af9c1b466b71e582ce4b9993ce39a4723da005c0abf09ff3d90107287f3e9138"
+    },
+    "store-profile.json": {
+      "records": 1,
+      "bytes": 3766,
+      "sha256": "09279e18b5038e62f79dece9f6325698f7bd3624054e93f54f60f381218add02"
+    },
+    "feed-status.jsonl": {
+      "records": 22,
+      "bytes": 23095,
+      "sha256": "5def7dfc8d72d5df23d7577525be6f4892c55d3c212ab6b3880f4c15a865ae84"
+    },
+    "sales-summaries.jsonl": {
+      "records": 4575,
+      "bytes": 2790440,
+      "sha256": "1a9d5e9743d440214ffb5d69fa8717c12bcf66abeecaf43c62324e1f3fa8a50b"
+    },
+    "inventory.jsonl": {
+      "records": 1738,
+      "bytes": 883863,
+      "sha256": "5e7195cd89c608b687d9994d38acca9a4fab5a7ead9acab65ddf2a164f22bee6"
+    },
     "vendor/mock-vendor-a-shelf-scans.ndjson": {
       "bytes": 1258828,
       "sha256": "9842fd5d52fea9ac668a32ac3bddc25957fa624c3e1f8807bc525950d8a4c975"

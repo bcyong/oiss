@@ -46,7 +46,7 @@ const ASSIGN_DELAY = 60;
 /** Minutes from assignment until the associate has done the work, by kind of shelf task. */
 const WORK_MINUTES: Record<WorkOrder["kind"], [number, number]> = { replenish: [10, 35], go_back: [5, 20], fix_shelf_tag: [15, 45] };
 
-const TEAM: Partial<Record<Department, string>> = {
+export const TEAM: Partial<Record<Department, string>> = {
   produce: "team:produce",
   dairy: "team:dairy",
   bakery: "team:bakery",

@@ -8,6 +8,7 @@ import { FAULT_KINDS, type FaultKind } from "./faults.ts";
 import { observeDay, type ObservedDay } from "./observe.ts";
 import { byTime, type OissRecord, SIM_VERSION } from "./records.ts";
 import { storeTasks, workOrders } from "./tasks.ts";
+import { referenceRecords, type ReferenceRecords } from "./reference.ts";
 
 export interface ItemMasterEntry {
   gtin: string;
@@ -27,7 +28,7 @@ export interface ItemMasterEntry {
  */
 export interface SimulatedDay {
   ground: Ground;
-  records: Omit<ObservedDay, "shelfScanMissions" | "trafficRows" | "eslEvents"> & { incidents: OissRecord[]; tasks: OissRecord[] };
+  records: Omit<ObservedDay, "shelfScanMissions" | "trafficRows" | "eslEvents"> & { incidents: OissRecord[]; tasks: OissRecord[] } & ReferenceRecords;
   /** Vendor exports in the vendors' own formats, before any adapter. */
   vendorExports: { mockLpAlerts: MockLpAlert[]; mockShelfScans: MockShelfScanMission[]; mockTrafficCsv: string; mockEsl: MockEslEvent[] };
   /** Vendor alert id -> the OISS Incident id the adapter made from it. */
@@ -67,6 +68,7 @@ export function runDay(config: DayConfig): SimulatedDay {
     evidence: [...observed.evidence, ...(adapted.evidence as unknown as OissRecord[])].sort(byTime),
     incidents: adapted.incidents as unknown as OissRecord[],
     tasks: [] as OissRecord[],
+    ...referenceRecords(ground, observed.shelfObservations, observed.zoneMetrics, observed.shelfScanMissions),
   };
   // What the store's reviewer finds when they watch each incident's clip.
   const reviewFinds = new Map(Object.entries(adapted.incidentFor).map(([alert, incident]) => [incident, lp.realByAlert[alert] ?? false]));

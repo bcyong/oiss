@@ -1,5 +1,6 @@
 import type { DayFiles } from "./load.ts";
-import { allRecords, RECORD_LISTS, type AnyRecord, type DayRecords, type ItemData, type ItemMaster, type OissRecord, type PriceData, type StoreLayoutData } from "./oiss.ts";
+import { allRecords, RECORD_LISTS, type AnyRecord, type DayRecords, type ItemMaster, type OissRecord, type StoreLayoutData } from "./oiss.ts";
+import { itemMasterFrom } from "./reference.ts";
 import type { Problem } from "./recordCheck.ts";
 import { canRead } from "./versions.ts";
 
@@ -249,29 +250,6 @@ export async function readTexts(texts: LoadedText[], options: ReadOptions = {}):
   if (!itemMaster) notes.push("There is no item master (item-master.json) and no Item records, so items are known by their GTIN.");
   const files: DayFiles = { store: layout.oissstore, date, seed: 0, origin: "imported", records: day, itemMaster: itemMaster ?? { store: layout.oissstore, note: "No item master was loaded.", items: [] } };
   return { ...base, files };
-}
-
-/**
- * An item master built from OISS Item and Price records: each item's latest Item record, its regular price in
- * effect on the day (or its latest), and whether a promotion price is in effect on the day.
- */
-export function itemMasterFrom(store: string, date: string, items: OissRecord<ItemData>[], prices: OissRecord<PriceData>[]): ItemMaster {
-  const latest = new Map<string, OissRecord<ItemData>>();
-  for (const r of [...items].sort(byTime)) latest.set(r.data.gtin, r);
-  const noon = Date.parse(`${date}T12:00:00Z`);
-  const onDay = (p: OissRecord<PriceData>) => Date.parse(p.data.window.start) <= noon + 43_200_000 && Date.parse(p.data.window.end) >= noon - 43_200_000;
-  const byItem = new Map<string, OissRecord<PriceData>[]>();
-  for (const p of [...prices].sort(byTime)) byItem.set(p.data.gtin, [...(byItem.get(p.data.gtin) ?? []), p]);
-  return {
-    store,
-    note: "Built from the loaded Item and Price records.",
-    items: [...latest.values()].map(({ data: d }) => {
-      const ps = byItem.get(d.gtin) ?? [];
-      const regular = ps.filter((p) => p.data.priceType === "regular");
-      const price = (regular.filter(onDay).at(-1) ?? regular.at(-1) ?? ps.at(-1))?.data.amount ?? { amount: 0, currency: "USD" };
-      return { gtin: d.gtin, name: d.name, department: d.department ?? "", category: d.category ?? d.department ?? "", price, casePack: d.casePack ?? 1, shrinkRisk: "", promo: ps.some((p) => p.data.priceType === "promotion" && onDay(p)) };
-    }),
-  };
 }
 
 /** The Explorer's view of a day the site already has, such as the golden day. */

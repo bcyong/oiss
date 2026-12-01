@@ -24,6 +24,12 @@ function dayFolder(files: DayFiles = golden): LoadedText[] {
     ["evidence.jsonl", r.evidence ?? []],
     ["incidents.jsonl", r.incidents ?? []],
     ["tasks.jsonl", r.tasks ?? []],
+    ["items.jsonl", r.itemRecords ?? []],
+    ["prices.jsonl", r.prices ?? []],
+    ["feed-status.jsonl", r.feedStatuses ?? []],
+    ["sales-summaries.jsonl", r.salesSummaries ?? []],
+    ["inventory.jsonl", r.inventory ?? []],
+    ["store-profile.jsonl", r.storeProfiles ?? []],
   ];
   const texts: LoadedText[] = [{ name: "store-layout.json", text: JSON.stringify(r.storeLayout) }, ...lists.map(([name, rs]) => ({ name, text: jsonl(rs) }))];
   const manifest = { store: files.store, date: files.date, files: Object.fromEntries(texts.map((t) => [t.name, { records: t.name.endsWith(".json") ? 1 : t.text.split("\n").filter(Boolean).length, sha256: sha256(t.text) }])) };
@@ -136,6 +142,12 @@ test("the simulator's day loads from its files just as the sample day does", asy
     { name: "evidence.jsonl", text: jsonl(r.evidence ?? []) },
     { name: "incidents.jsonl", text: jsonl(r.incidents ?? []) },
     { name: "tasks.jsonl", text: jsonl(r.tasks ?? []) },
+    { name: "items.jsonl", text: jsonl(r.itemRecords ?? []) },
+    { name: "prices.jsonl", text: jsonl(r.prices ?? []) },
+    { name: "store-profile.json", text: JSON.stringify(r.storeProfiles![0]) },
+    { name: "feed-status.jsonl", text: jsonl(r.feedStatuses ?? []) },
+    { name: "sales-summaries.jsonl", text: jsonl(r.salesSummaries ?? []) },
+    { name: "inventory.jsonl", text: jsonl(r.inventory ?? []) },
     { name: "item-master.json", text: JSON.stringify(golden.itemMaster) },
   ];
   const read = await readTexts(texts);

@@ -1,6 +1,7 @@
 import { clock, lastAtOrBefore, secondsOf, type IndexedDay } from "../day.ts";
 import { TASK_KIND, typeName } from "../describe.ts";
-import { RECORD_LISTS, type AnyRecord, type EvidenceData, type IncidentData, type OissRecord, type ShelfObservationData, type TaskData, type TaskKind, type ZoneMetricData } from "../oiss.ts";
+import { feedsAt, inventoryAt, soldBy } from "../reference.ts";
+import { RECORD_LISTS, type AnyRecord, type EvidenceData, type IncidentData, type ItemData, type OissRecord, type ShelfObservationData, type TaskData, type TaskKind, type ZoneMetricData } from "../oiss.ts";
 import { MAX_LOOKS, type LookTarget } from "./look.ts";
 import { visionModelName } from "./secondLookShared.ts";
 import { getRecord, type Proposal, type ToolArgs, type ToolContext, type ToolResult } from "./tools.ts";
@@ -394,6 +395,56 @@ function lookAtEvidence(day: IndexedDay, ctx: ToolContext): ToolResult {
   };
 }
 
+/** The store's reference records as of t: its StoreProfile, items with price, stock and sales, or feed coverage. */
+function storeReference(day: IndexedDay, t: number, a: ToolArgs): ToolResult {
+  const of = str(a.of);
+  const tMs = day.midnightMs + t * 1000;
+  const has = (r: AnyRecord) => secondsOf(day, r.time) <= t;
+  const r = day.files.records;
+  if (of === "store") {
+    const profile = [...(r.storeProfiles ?? [])].filter(has).at(-1);
+    if (!profile) return { answer: "The records include no StoreProfile, so they don't give the store's hours, teams, lanes or rules." };
+    const d = profile.data;
+    return { record: profile.id, hours: d.hours, exceptions: d.exceptions, teams: d.teams, checkout: d.checkout, rules: d.rules };
+  }
+  if (of === "feeds") {
+    const feeds = feedsAt(r.feedStatuses, tMs);
+    if (!feeds.length) return { answer: "The records include no FeedStatus, so they don't say what each feed covered: no reads from a place may mean no problems or no data." };
+    return { feeds: feeds.map((f) => ({ record: f.id, feed: f.subject, system: f.data.provenance.system, state: f.data.state, window: `${clock(secondsOf(day, f.data.window.start))} to ${clock(secondsOf(day, f.data.window.end))}`, coverage: f.data.coverage, outages: f.data.outages })) };
+  }
+  if (of === "item") {
+    const q = str(a.query).toLowerCase();
+    if (!q) return { error: "Give part of an item name, or a GTIN." };
+    const items = [...(r.itemRecords ?? [])].filter(has);
+    if (!items.length) return { answer: "The records include no Item records, so they don't say what items are or cost." };
+    const latest = new Map<string, OissRecord<ItemData>>();
+    for (const i of items) latest.set(i.data.gtin, i);
+    const words = q.split(/\s+/).filter(Boolean);
+    const found = [...latest.values()].filter((i) => i.data.gtin === q || words.every((w) => i.data.name.toLowerCase().includes(w)));
+    const prices = (r.prices ?? []).filter(has);
+    return {
+      total: found.length,
+      items: found.slice(0, limitOf(a.limit, 5)).map((i) => {
+        const inEffect = prices.filter((p) => p.data.gtin === i.data.gtin && Date.parse(p.data.window.start) <= tMs && Date.parse(p.data.window.end) >= tMs);
+        const inv = inventoryAt(day.inventory, i.data.gtin, tMs);
+        const sold = soldBy(day.sales, i.data.gtin, tMs);
+        return {
+          record: i.id,
+          gtin: i.data.gtin,
+          name: i.data.name,
+          department: i.data.department,
+          category: i.data.category,
+          active: i.data.active,
+          prices: inEffect.map((p) => ({ record: p.id, type: p.data.priceType, amount: p.data.amount, promotion: p.data.promotion?.name })),
+          inventory: inv && { record: inv.id, at: clock(secondsOf(day, inv.time)), backroom: inv.data.onHand.backroom, onOrder: inv.data.onOrder },
+          sold: sold.records.length ? { units: sold.units, through: sold.through && clock(secondsOf(day, sold.through)) } : undefined,
+        };
+      }),
+    };
+  }
+  return { error: "of must be store, item or feeds." };
+}
+
 /** Runs one of the records agent's tools. */
 export function runRecordTool(day: IndexedDay, t: number, name: string, args: ToolArgs, ctx: ToolContext = {}): ToolResult {
   switch (name) {
@@ -413,6 +464,8 @@ export function runRecordTool(day: IndexedDay, t: number, name: string, args: To
       return taskHistory(day, t, args);
     case "look_at_evidence":
       return lookAtEvidence(day, ctx);
+    case "store_reference":
+      return storeReference(day, t, args);
     case "propose_task":
       return proposeGenericTask(day, t, args);
     default:

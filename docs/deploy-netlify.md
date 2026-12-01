@@ -38,7 +38,7 @@ The function builds every model request itself from the agent definitions in `we
 
 `npm run build:web` runs two steps:
 
-1. `npm run golden` runs the store simulator for the golden day (store `demo-001`, Tuesday November 17, 2026, seed 20261117) and writes the OISS records to `web/public/data/`.
+1. `npm run golden` runs the store simulator for the golden day (store `demo-001`, Tuesday November 17, 2026, seed 20261117) and writes the OISS records to `web/public/data/`. That includes the OISS 0.3 reference records: Item, Price, StoreProfile, FeedStatus, SalesSummary and Inventory. The agents take item names, prices, team routing, lane counts, the open-lane rule, stock and sales from these records.
 2. `npm run build -w web` type-checks the web app and bundles it with Vite into `web/dist/`, records included.
 
 The records are generated at build time and never committed. CI checks that they match `sim/golden/manifest.json`, so the deployed day is the same day the tests checked.

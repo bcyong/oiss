@@ -8,7 +8,7 @@
 /** The demo's five agents, and the Explorer's records agent, which the router never offers. */
 export type AgentId = "availability" | "price_and_label" | "front_end" | "loss_prevention" | "store_insights" | "records";
 
-export type ToolName = "store_summary" | "shelf_gaps" | "find_item" | "store_tasks" | "shelf_tag_issues" | "front_end_status" | "zone_traffic" | "checkout_incidents" | "get_record" | "vendor_disagreements" | "compare_stores" | "stock_forecast" | "propose_task" | "records_overview" | "find_records" | "latest_state" | "metric_series" | "layout_lookup" | "task_history" | "look_at_shelf" | "look_at_evidence";
+export type ToolName = "store_summary" | "shelf_gaps" | "find_item" | "store_tasks" | "shelf_tag_issues" | "front_end_status" | "zone_traffic" | "checkout_incidents" | "get_record" | "vendor_disagreements" | "compare_stores" | "stock_forecast" | "propose_task" | "records_overview" | "find_records" | "latest_state" | "metric_series" | "layout_lookup" | "task_history" | "look_at_shelf" | "look_at_evidence" | "store_reference";
 
 export interface ToolSpec {
   name: ToolName;
@@ -210,6 +210,17 @@ export const TOOLS: Record<ToolName, ToolSpec> = {
     description: "Check shelf records against their own images: an NVIDIA vision model reads the still image an Evidence record points to and says whether the facing in it is out of stock, low or in stock. Give the id of an Evidence record, or of a ShelfObservation that cites one; with no id, it checks the latest out-of-stock ShelfObservations that cite an image, then low-stock ones, newest first. Each look comes back as an Annotation on the record that cited the image, which leaves that record standing, with whether it agrees with it. Only still images of a shelf facing are read, never clips or images of people, and only an image loaded with the records or drawn by the demo. At most three looks per question.",
     parameters: { type: "object", properties: { id: { type: "string", description: "An Evidence or ShelfObservation id." } }, additionalProperties: false },
   },
+  store_reference: {
+    name: "store_reference",
+    description:
+      "The store's reference records, as of now. of=store: its latest StoreProfile (opening hours and exceptions, the teams tasks go to and what each covers, checkout lanes, and its operating rules as named thresholds). of=item: Items matching query (name or GTIN), each with the Price in effect, its latest Inventory (backroom, on order) and units sold so far from SalesSummaries. of=feeds: each feed's latest FeedStatus (state, zones and fixtures covered, completeness, outages). Says plainly when the store sends no such records.",
+    parameters: {
+      type: "object",
+      properties: { of: { type: "string", enum: ["store", "item", "feeds"] }, query: { type: "string", description: "For of=item: part of an item name, or a GTIN." }, limit },
+      required: ["of"],
+      additionalProperties: false,
+    },
+  },
   task_history: {
     name: "task_history",
     description: "Every record of one task, oldest first: how its state changed, who it was assigned to and how it ended. Give its subject, or the id of any of its records.",
@@ -258,6 +269,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
       "stock_forecast's chances are a forecast, not a shelf read: say a facing is likely to run out, never that it is out of stock, give the chance as the tool gives it, and cite the facing's latest shelf read record. When the forecast says there isn't enough history yet, say so and answer from the shelf reads.",
       LOOK_RULE,
       "When a look's crossCheck conflicts, name the record that doesn't fit and cite its id.",
+      "A shelf row's stock comes from the store's Inventory and SalesSummary records: when ranking empty shelves, say which sells most (soldToday), and for a facing with no backroom stock say whether a store order is already due (onOrder) rather than only that one is needed.",
     ].join(" "),
   },
   price_and_label: {
@@ -300,7 +312,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     name: "Records agent",
     handles: "",
     role: "You answer questions about a store from its OISS records alone, for someone learning what the records say.",
-    tools: ["records_overview", "find_records", "get_record", "latest_state", "metric_series", "layout_lookup", "task_history", "look_at_evidence", "propose_task"],
+    tools: ["records_overview", "find_records", "get_record", "latest_state", "metric_series", "layout_lookup", "task_history", "store_reference", "look_at_evidence", "propose_task"],
     start: [{ name: "records_overview", args: {} }],
     startWhen: [{ pattern: LOOK_AGAIN, start: [{ name: "records_overview", args: {} }, { name: "look_at_evidence", args: {} }] }],
   },
@@ -329,7 +341,7 @@ export function recordsPrompt(store: string, now: string): string {
   return [
     `You answer questions about the store ${store} from its OISS (Open Intelligent Store Specification) records. Your reader wants to know what the records say.`,
     `It is ${now} at the store. You know only the records that arrived by then, through your tools. Call tools before you answer; never guess a number, item, place or time.`,
-    "OISS record types: StoreLayout (zones, fixtures, shelves, facings and cameras), ShelfObservation (what a source saw at a facing: status, fill level, flags, tag price), ZoneMetric (counts and times for a zone over an interval), ShopperPath (an anonymous path), Incident (an exception for a person to review), Evidence (where an image or clip is kept and who may see it), Task (store work; each change to a task is a new record with the same subject), Annotation (a comment on other records, named in about, such as a second look; it never changes what they say, so a facing's status comes only from its ShelfObservations), and the reference records Item (a product, by GTIN), Price (a price in effect over a window), StoreProfile (opening hours, teams, checkout lanes and operating rules), FeedStatus (what a feed covered and any outage), SalesSummary (units and sales over an interval) and Inventory (on hand and on order). Records link by subject, basedOn, evidence and about ids. When a StoreProfile or FeedStatus is loaded, take hours, teams, rules and coverage from it; otherwise the records don't give them.",
+    "OISS record types: StoreLayout (zones, fixtures, shelves, facings and cameras), ShelfObservation (what a source saw at a facing: status, fill level, flags, tag price), ZoneMetric (counts and times for a zone over an interval), ShopperPath (an anonymous path), Incident (an exception for a person to review), Evidence (where an image or clip is kept and who may see it), Task (store work; each change to a task is a new record with the same subject), Annotation (a comment on other records, named in about, such as a second look; it never changes what they say, so a facing's status comes only from its ShelfObservations), and the reference records Item (a product, by GTIN), Price (a price in effect over a window), StoreProfile (opening hours, teams, checkout lanes and operating rules), FeedStatus (what a feed covered and any outage), SalesSummary (units and sales over an interval) and Inventory (on hand and on order). Records link by subject, basedOn, evidence and about ids. Use store_reference for hours, teams, rules, checkout lanes, prices, stock, sales and feed coverage; when it finds no such records, the records don't give them.",
     "Answer in at most 120 words: lead with the answer, then a few short bullet points if they help. Cite every fact with the id of the record it came from, copied exactly from a tool result, in square brackets. Only cite ids your tools returned.",
     "Assume nothing the records don't give: no opening hours, staffing, thresholds or rules, teams, vendors, departments or other stores. When a record type, metric or field you would need isn't in the records, say the records don't give it and what would answer the question; never read something missing as zero, none or fine.",
     "Your tools work out counts, latest states and statistics; use them as given and never work out a figure yourself. A tool's rows are only some of the matches: say something about all of them only from the tool's totals.",

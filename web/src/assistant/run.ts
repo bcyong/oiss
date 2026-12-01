@@ -185,7 +185,7 @@ export function dropProposalTalk(text: string): string {
 /** Record ids cited in square brackets, such as [so-20261117-000123] or [so-…, task-…-v2]. */
 export function citations(text: string): string[] {
   const out = new Set<string>();
-  for (const m of text.matchAll(/\[([^\]\n]{3,200})\]/g)) for (const part of m[1]!.split(/[,;\s]+/)) if (/^[a-z]{2,4}(-[a-z]{2,4})?-\d{8}-(\d{6}|look-\d{3})(-v\d+)?$/.test(part)) out.add(part);
+  for (const m of text.matchAll(/\[([^\]\n]{3,200})\]/g)) for (const part of m[1]!.split(/[,;\s]+/)) if (/^[a-z]{2,7}(-[a-z]{2,4})?-\d{8}-(\d{6}|look-\d{3})(-v\d+)?$/.test(part)) out.add(part);
   return [...out];
 }
 

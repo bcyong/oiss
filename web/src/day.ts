@@ -1,7 +1,8 @@
 import { adaptLpAlerts, demo001Config, type MockLpAlert } from "@oiss/adapters/mock-lp-alerts";
 import type { DayFiles } from "./load.ts";
 import { readable } from "./versions.ts";
-import { allRecords } from "./oiss.ts";
+import { allRecords, type FeedStatusData, type InventoryData, type SalesSummaryData, type StoreProfileData } from "./oiss.ts";
+import { byItem, itemsOf, profileOf, type ByItem } from "./reference.ts";
 import type { AnnotationData, AnyRecord, EvidenceData, Facing, Fixture, IncidentData, OissRecord, Point, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, Zone, ZoneMetricData } from "./oiss.ts";
 
 export interface Rect {
@@ -99,7 +100,14 @@ export interface IndexedDay {
   zoneSeries: Map<string, ZoneSeries>;
   maxDensity: number;
   paths: PathView[];
+  /** What each item is and costs: from the day's Item and Price records when it has them, else its item master. */
   items: Map<string, DayFiles["itemMaster"]["items"][number]>;
+  /** How the store runs, from its latest StoreProfile, when the day has one. */
+  profile?: StoreProfileData;
+  /** Inventory and SalesSummary records by GTIN, and every FeedStatus, ascending by time. */
+  inventory: ByItem<InventoryData>;
+  sales: ByItem<SalesSummaryData>;
+  feedStatuses: OissRecord<FeedStatusData>[];
   /** Every source system and record type in the day, with full-day counts whether or not the feed is on. */
   /** Each source system and record type, with how many records it sent and in which OISS versions. */
   sources: { system: string; vendor?: string; type: string; records: number; versions: string[] }[];
@@ -361,7 +369,11 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
     zoneSeries,
     maxDensity,
     paths,
-    items: new Map(files.itemMaster.items.map((i) => [i.gtin, i])),
+    items: new Map(itemsOf(files).items.map((i) => [i.gtin, i])),
+    profile: profileOf(files)?.data,
+    inventory: byItem(records.inventory),
+    sales: byItem(records.salesSummaries),
+    feedStatuses: [...(records.feedStatuses ?? [])].sort((a, b) => sec(a.time) - sec(b.time)),
     sources: [...sourceCounts.values()],
     disagreements,
     facingById,
