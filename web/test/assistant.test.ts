@@ -219,6 +219,38 @@ test("compare stores ranks this store against the district's other stores at the
   assert.ok(new Set(r.stores.map((c: { shoppersThroughCheckout: number }) => c.shoppersThroughCheckout)).size > 1);
 });
 
+test("compare stores names the teams behind this store's replenishment figures, by name and count", () => {
+  const peers: PeerStore[] = DISTRICT_PEERS.slice(0, 1).map((p) => simulatePeerStore(p.id, "2026-11-17"));
+  const TEAM_NAME = /^(Produce|Dairy|Bakery|Deli|Frozen|Meat|Grocery|Price integrity|Asset protection|Front end) team$/;
+  // Through the day, so the counts are checked while tasks are open, cancelled and done.
+  let named = 0;
+  for (const at of [10, 13, 18, 21].map((h) => h * 3600)) {
+    const r = runTool(day, at, "store_insights", "compare_stores", {}, { peers }) as Record<string, any>;
+    const own = storeCard(day, at);
+    for (const [label, figure] of [["open replenishment tasks", own.openReplenishmentTasks], ["replenishments cancelled for no backroom stock", own.replenishmentsCancelledNoBackroomStock]] as const) {
+      const byTeam: string | undefined = r.ranks[label].thisStoreByTeam;
+      if (!figure) {
+        assert.equal(byTeam, undefined, `no teams for a figure of 0 (${label})`);
+        continue;
+      }
+      named++;
+      const parts = byTeam!.split(", ").map((s) => /^(.+) (\d+)$/.exec(s)!);
+      for (const m of parts) assert.match(m[1]!, TEAM_NAME, `${label}: ${byTeam}`);
+      assert.equal(parts.reduce((n, m) => n + Number(m[2]), 0), figure, `${label}: the teams' counts add up to the store's figure`);
+      const counts = parts.map((m) => Number(m[2]));
+      assert.deepEqual(counts, [...counts].sort((a, b) => b - a), "most first");
+    }
+    // Shelf figures list the teams they could go to by name, never "each item's department" (which comes back
+    // from the model as "department team").
+    for (const rank of Object.values(r.ranks) as { routedTo?: string }[]) {
+      if (!rank.routedTo) continue;
+      assert.doesNotMatch(rank.routedTo, /department/i);
+      for (const name of rank.routedTo.replace(/, whichever handles the item$/, "").split(/, | or /)) assert.match(name, TEAM_NAME, rank.routedTo);
+    }
+  }
+  assert.ok(named > 0, "the day has replenishment tasks to name teams for");
+});
+
 test("a comparison question waits for the other stores before the agent reads them", async () => {
   const sent: StepRequest[] = [];
   const step = async (req: StepRequest): Promise<StepReply> => {
