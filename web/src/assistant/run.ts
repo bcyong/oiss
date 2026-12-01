@@ -91,7 +91,8 @@ export async function stepReply(res: Response, onDraft?: (text: string) => void)
 
 /** The answer as the visitor sees it while the model is still writing it. */
 export function draftText(raw: string): string {
-  return dropProposalTalk(dropToolCitations(clean(raw.replace(/<think>[\s\S]*$/, ""))));
+  // A tag still being written, such as "<tool_", waits until it is whole.
+  return dropProposalTalk(dropToolCitations(clean(raw.replace(/<think>[\s\S]*$/, "").replace(/<[\w/]*$/, ""))));
 }
 
 const MAX_TOOL_CHARS = 9000;
@@ -121,6 +122,8 @@ export function clean(text: string): string {
   return text
     .replace(/<think>[\s\S]*?<\/think>/g, "")
     .replace(/^[\s\S]*<\/think>/, "")
+    // A tool call the model wrote as text is never part of the answer, even half written.
+    .replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g, "")
     .trim();
 }
 

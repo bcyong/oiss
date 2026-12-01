@@ -337,7 +337,9 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
           const e = upstreamError(out.res);
           return send({ type: "error", code: e.code, error: e.error });
         }
-        const msg = out.message;
+        // Sometimes the model writes its tool calls into the text, in its own markup, rather than as tool calls.
+        // Those are read back out as calls, so they work and never show as raw markup.
+        const msg = textToolCalls(out.message);
         const allowed = new Set<string>(!agentReq.final ? toolsFor(agentReq.agent).map((t) => t.function.name) : []);
         const calls = (msg.tool_calls ?? []).filter((c) => allowed.has(c.function.name)).slice(0, 6);
         let content = msg.content;
@@ -462,6 +464,51 @@ interface RawCall {
   function?: { name?: string; arguments?: unknown };
 }
 type ModelOutcome = { kind: "ok"; message: { content: string | null; tool_calls: ToolCall[] } } | { kind: "status"; res: Response } | { kind: "timeout" } | { kind: "network" };
+
+/** A tool call the model wrote as text, in either the <function=…><parameter=…> form or as JSON. */
+const TEXT_CALL = /<tool_call>([\s\S]*?)(?:<\/tool_call>|$)/g;
+
+/**
+ * Moves tool calls that the model wrote into its text, as <tool_call> blocks, out of the text and into the
+ * message's tool calls. A block that can't be read is still taken out of the text.
+ */
+export function textToolCalls(message: { content: string | null; tool_calls?: ToolCall[] }): { content: string | null; tool_calls: ToolCall[] } {
+  const calls = [...(message.tool_calls ?? [])];
+  const content = message.content;
+  if (!content || !content.includes("<tool_call>")) return { content, tool_calls: calls };
+  const found: RawCall[] = [];
+  for (const [, inner] of content.matchAll(TEXT_CALL)) {
+    const body = inner!.trim();
+    const fn = /<function=([\w.-]+)>([\s\S]*?)(?:<\/function>|$)/.exec(body);
+    if (fn) {
+      const args: Record<string, unknown> = {};
+      for (const [, key, raw] of fn[2]!.matchAll(/<parameter=([\w.-]+)>([\s\S]*?)(?:<\/parameter>|$)/g)) {
+        const value = raw!.trim();
+        let parsed: unknown = value;
+        // A number, true or false, a list or an object is passed as such; anything else is text.
+        if (/^(?:-?\d+(?:\.\d+)?|true|false|null|\[[\s\S]*\]|\{[\s\S]*\})$/.test(value)) {
+          try {
+            parsed = JSON.parse(value);
+          } catch {
+            parsed = value;
+          }
+        }
+        args[key!] = parsed;
+      }
+      found.push({ function: { name: fn[1]!, arguments: JSON.stringify(args) } });
+      continue;
+    }
+    try {
+      const j = JSON.parse(body) as { name?: unknown; arguments?: unknown; parameters?: unknown };
+      if (typeof j.name === "string") found.push({ function: { name: j.name, arguments: j.arguments ?? j.parameters ?? {} } });
+    } catch {
+      // Not a call that can be read; it is still dropped from the text below.
+    }
+  }
+  const text = content.replace(TEXT_CALL, "").trim();
+  const read = readCalls(found).map((c, i) => ({ ...c, id: `text-call-${calls.length + i}` }));
+  return { content: text || null, tool_calls: [...calls, ...read] };
+}
 
 /** A model's tool calls in the shape the page sends back, with arguments always as text. */
 function readCalls(raw: RawCall[]): ToolCall[] {

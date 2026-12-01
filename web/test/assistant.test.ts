@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { DISTRICT_PEERS, runDay } from "@oiss/sim";
 import { AGENT_IDS, AGENTS, agentPrompt, LIMITS, parseRoute, routerPrompt, startTools, TOOLS } from "../src/assistant/agents.ts";
-import { BLOCKED_ANSWER, DEFAULT_MODEL, FALLBACK_MODEL, forgetModelHealth, handleAssistant, readStep, StepError, modelRequest, NVIDIA_URL, parseSafety, ROUTER_MODEL, SAFETY_FALLBACK_MODEL, SAFETY_MODEL, validate, type StepReply, type StepRequest } from "../src/assistant/proxy.ts";
-import { ask, citations, clean, dropToolCitations } from "../src/assistant/run.ts";
+import { BLOCKED_ANSWER, DEFAULT_MODEL, FALLBACK_MODEL, forgetModelHealth, handleAssistant, readStep, StepError, textToolCalls, modelRequest, NVIDIA_URL, parseSafety, ROUTER_MODEL, SAFETY_FALLBACK_MODEL, SAFETY_MODEL, validate, type StepReply, type StepRequest } from "../src/assistant/proxy.ts";
+import { ask, citations, clean, draftText, dropToolCitations } from "../src/assistant/run.ts";
 import { idsIn, runTool, storeCard, type PeerStore } from "../src/assistant/tools.ts";
 import { disagreementsUpTo, groupDisagreements, incidentsUpTo, indexDay, secondsOf, statusesAt, tasksAt } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
@@ -556,4 +556,27 @@ test("the safety verdict is read from either model's format", () => {
   assert.deepEqual(parseSafety('{"User Safety": "unsafe", "Safety Categories": "Violence, Threat"}', "question"), { verdict: "unsafe", categories: ["Violence", "Threat"] });
   assert.deepEqual(parseSafety("I can't tell.", "question"), { verdict: "unchecked" });
   assert.deepEqual(parseSafety("User Safety: safe", "answer"), { verdict: "unchecked" }, "an answer check needs the answer's verdict");
+});
+
+test("a tool call the model writes into its text becomes a real call and never shows as markup", async () => {
+  const written =
+    "Cereal is low.\n<tool_call>\n<function=propose_task>\n<parameter=kind>\nreplenish\n</parameter>\n<parameter=facing>\nA04-L-S4-F01\n</parameter>\n<parameter=reason>\n89% chance to run out by next robot pass, no open task\n</parameter>\n</function>\n</tool_call>";
+  const read = textToolCalls({ content: written });
+  assert.equal(read.content, "Cereal is low.");
+  assert.equal(read.tool_calls.length, 1);
+  assert.equal(read.tool_calls[0]!.function.name, "propose_task");
+  assert.deepEqual(JSON.parse(read.tool_calls[0]!.function.arguments), { kind: "replenish", facing: "A04-L-S4-F01", reason: "89% chance to run out by next robot pass, no open task" });
+  assert.deepEqual(JSON.parse(textToolCalls({ content: '<tool_call>{"name": "shelf_gaps", "arguments": {"limit": 5}}</tool_call>' }).tool_calls[0]!.function.arguments), { limit: 5 });
+  assert.deepEqual(JSON.parse(textToolCalls({ content: "<tool_call><function=shelf_gaps><parameter=limit>5</parameter></function></tool_call>" }).tool_calls[0]!.function.arguments), { limit: 5 });
+
+  // Through the server: the reply carries the call, and its text has no markup.
+  const f = (async () => new Response(JSON.stringify({ choices: [{ message: { content: written } }] }))) as unknown as typeof fetch;
+  const step = { step: "agent", agent: "availability", store: "Demo Market", now: "1:00 PM", messages: [{ role: "user", content: "What's low?" }] };
+  const reply = await readStep(await handleAssistant(post(step), { key: "k", safetyModel: "off", fetch: f }));
+  assert.equal(reply.message.content, "Cereal is low.");
+  assert.equal(reply.message.tool_calls?.[0]?.function.name, "propose_task");
+
+  // While it streams, the draft hides the markup, even half written.
+  assert.equal(draftText("Cereal is low.\n<tool_"), "Cereal is low.");
+  assert.equal(draftText("Cereal is low.\n<tool_call>\n<function=propose_task>\n<parameter=kind>"), "Cereal is low.");
 });
