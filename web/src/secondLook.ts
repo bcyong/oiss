@@ -1,6 +1,7 @@
 import type { SecondLookInput, SecondLookReply } from "./assistant/secondLookShared.ts";
-import { crossCheck } from "./crossCheck.ts";
-import { SECOND_LOOK_EXTENSION, type Disagreement, type IndexedDay } from "./day.ts";
+import { crossCheckFacing } from "./crossCheck.ts";
+import { SECOND_LOOK_EXTENSION, secondsOf, type Disagreement, type IndexedDay } from "./day.ts";
+import type { LookOutcome, LookTarget } from "./assistant/look.ts";
 import type { DayFiles } from "./load.ts";
 import type { EvidenceData, OissRecord, ShelfObservationData } from "./oiss.ts";
 import { shelfPicture } from "./shelfPicture.ts";
@@ -17,7 +18,8 @@ import { shelfPicture } from "./shelfPicture.ts";
 export interface SecondLook {
   /** The day the records belong to: its store, date and seed. */
   day: string;
-  evidence: OissRecord<EvidenceData>;
+  /** The fresh frame; a look at evidence already in the records has none. */
+  evidence?: OissRecord<EvidenceData>;
   observation: OissRecord<ShelfObservationData>;
 }
 
@@ -28,7 +30,7 @@ export function withSecondLooks(files: DayFiles, looks: SecondLook[]): DayFiles 
   const here = looks.filter((l) => l.day === secondLookDay(files));
   if (!here.length) return files;
   const r = files.records;
-  return { ...files, records: { ...r, shelfObservations: [...r.shelfObservations, ...here.map((l) => l.observation)], evidence: [...(r.evidence ?? []), ...here.map((l) => l.evidence)] } };
+  return { ...files, records: { ...r, shelfObservations: [...r.shelfObservations, ...here.map((l) => l.observation)], evidence: [...(r.evidence ?? []), ...here.flatMap((l) => (l.evidence ? [l.evidence] : []))] } };
 }
 
 /** Store time t, in seconds since midnight, as an ISO timestamp with the store's offset. */
@@ -55,31 +57,59 @@ export async function askSecondLook(input: SecondLookInput, url = "/api/second-l
 
 /** The second look's two records: the frame, and what the model saw in it. */
 export function secondLookRecords(day: IndexedDay, d: Disagreement, t: number, reply: SecondLookReply, seq: number): SecondLook {
-  const v = day.facings[d.facing]!;
+  return lookRecords(day, { facing: day.facings[d.facing]!.facing.id, t, reply, seq, camera: d.other.data.location.camera, shelf: d.robot.data.location.shelf, lookedAgainAt: [d.robot.id, d.other.id], since: d.t });
+}
+
+export interface LookRecordsInput {
+  /** The facing id. */
+  facing: string;
+  /** When the model looked, in store seconds. */
+  t: number;
+  reply: SecondLookReply;
+  /** The look's number on this day, for its record ids. */
+  seq: number;
+  /** The shelf camera the frame is from, when one watches the facing. */
+  camera?: string;
+  shelf?: string;
+  /** The records the look was taken to check. */
+  lookedAgainAt: string[];
+  /** When the read it checks was made: the cross-check reads only what came after. */
+  since: number;
+  /** An Evidence record the model read again, instead of a fresh frame: the verdict cites it, and no frame record is made. */
+  looked?: OissRecord<EvidenceData>;
+}
+
+/** A look's records: the fresh frame, unless it read existing evidence, and what the model saw, which cites the image. */
+export function lookRecords(day: IndexedDay, o: LookRecordsInput): SecondLook {
+  const index = day.facingById.get(o.facing);
+  if (index === undefined) throw new Error(`There is no facing ${o.facing} in the store layout.`);
+  const v = day.facings[index]!;
   const files = day.files;
   const store = files.store;
   const date = files.date.replace(/-/g, "");
-  const n = String(seq).padStart(3, "0");
-  const at = Math.floor(t);
+  const n = String(o.seq).padStart(3, "0");
+  const at = Math.floor(o.t);
   const time = isoAt(day, at);
-  const window = { start: isoAt(day, at - 10), end: time };
-  const camera = d.other.data.location.camera;
-  const location = { zone: v.zone, fixture: v.fixture.id, shelf: d.robot.data.location.shelf, facing: v.facing.id };
-  const provenance = { system: "Second look (in-house)", model: { name: reply.model }, synthetic: true };
+  const window = o.looked?.data.window ?? { start: isoAt(day, at - 10), end: time };
+  const shelf = o.shelf ?? v.statusObs.at(-1)?.data.location.shelf ?? v.obs.at(-1)?.data.location.shelf ?? "";
+  const location = { zone: v.zone, fixture: v.fixture.id, shelf, facing: v.facing.id };
+  const provenance = { system: "Second look (in-house)", model: { name: o.reply.model }, synthetic: true };
   const schemaOf = (type: string, file: string) => (day.stream.find((r) => r.type === type)?.dataschema ?? `https://raw.githubusercontent.com/bcyong/oiss/v0.2/schemas/v0.2/${file}`);
   const source = `urn:oiss:${store}:second-look`;
   const retain = new Date(Date.parse(`${files.date}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
   const envelope = { specversion: "1.0" as const, source, time, datacontenttype: "application/json", oissversion: "0.2", oissstore: store };
-  const evidenceId = `ev-${date}-look-${n}`;
-  const evidence: OissRecord<EvidenceData> = {
-    ...envelope,
-    id: evidenceId,
-    type: "oiss.Evidence",
-    subject: evidenceId,
-    dataschema: schemaOf("oiss.Evidence", "evidence.schema.json"),
-    oissprivacy: "restricted",
-    data: { provenance, window, location: { ...location, ...(camera ? { camera } : {}) }, mediaType: "image/jpeg", uri: `evidence/${files.date}/${evidenceId}.jpg`, redaction: "cropped_to_shelf", retainUntil: `${retain}T00:00:00${time.slice(19)}`, accessRoles: ["store_manager", "department_manager"] },
-  };
+  const evidenceId = o.looked?.id ?? `ev-${date}-look-${n}`;
+  const evidence: OissRecord<EvidenceData> | undefined = o.looked
+    ? undefined
+    : {
+        ...envelope,
+        id: evidenceId,
+        type: "oiss.Evidence",
+        subject: evidenceId,
+        dataschema: schemaOf("oiss.Evidence", "evidence.schema.json"),
+        oissprivacy: "restricted",
+        data: { provenance, window, location: { ...location, ...(o.camera ? { camera: o.camera } : {}) }, mediaType: "image/jpeg", uri: `evidence/${files.date}/${evidenceId}.jpg`, redaction: "cropped_to_shelf", retainUntil: `${retain}T00:00:00${time.slice(19)}`, accessRoles: ["store_manager", "department_manager"] },
+      };
   const observation: OissRecord<ShelfObservationData> = {
     ...envelope,
     id: `so-${date}-look-${n}`,
@@ -91,11 +121,11 @@ export function secondLookRecords(day: IndexedDay, d: Disagreement, t: number, r
       provenance,
       window,
       location,
-      status: reply.status,
+      status: o.reply.status,
       planogramGtin: v.facing.gtin,
-      confidence: reply.confidence,
+      confidence: o.reply.confidence,
       evidence: [evidenceId],
-      extensions: { [SECOND_LOOK_EXTENSION]: { data: { reason: reply.reason, lookedAgainAt: [d.robot.id, d.other.id], crossCheck: crossCheck(day, d, at, reply.status) } } },
+      extensions: { [SECOND_LOOK_EXTENSION]: { data: { reason: o.reply.reason, lookedAgainAt: o.lookedAgainAt, crossCheck: crossCheckFacing(day, { facing: index, since: o.since, lookedAgainAt: o.lookedAgainAt }, at, o.reply.status) } } },
     },
   };
   return { day: secondLookDay(files), evidence, observation };
@@ -110,3 +140,38 @@ export async function takeSecondLook(day: IndexedDay, d: Disagreement, t: number
   const reply = await ask({ image: picture.url, closeUp: picture.closeUp, item: item?.name ?? v.facing.gtin, category: item?.category ?? "Grocery" });
   return secondLookRecords(day, d, t, reply, seq);
 }
+
+/** The facing's newest shelf-camera report, for the camera a fresh frame of it comes from. */
+function cameraOf(day: IndexedDay, facing: number): string | undefined {
+  const v = day.facings[facing]!;
+  for (let i = v.obs.length - 1; i >= 0; i--) if (v.obs[i]!.data.location.camera) return v.obs[i]!.data.location.camera;
+  return undefined;
+}
+
+/**
+ * One look an agent asked for: the model reads a picture of the target's facing, and the verdict comes back as
+ * records that check the target's shelf read. `picture` is a fresh frame, or the image of the target's evidence.
+ */
+export async function lookAt(day: IndexedDay, target: LookTarget, t: number, seq: number, picture: { image: string; closeUp?: string }, ask = askSecondLook): Promise<LookOutcome> {
+  try {
+    const index = day.facingById.get(target.facing);
+    if (index === undefined) return { target, ok: false, error: `There is no facing ${target.facing} in the store layout.` };
+    const v = day.facings[index]!;
+    const item = day.items.get(v.facing.gtin);
+    const reply = await ask({ image: picture.image, ...(picture.closeUp ? { closeUp: picture.closeUp } : {}), item: item?.name ?? v.facing.gtin, category: item?.category ?? "Grocery" });
+    const read = target.record ? day.byId.get(target.record) : undefined;
+    const looked = target.evidence ? day.evidence.get(target.evidence) : undefined;
+    const records = lookRecords(day, { facing: target.facing, t, reply, seq, camera: looked ? undefined : cameraOf(day, index), lookedAgainAt: target.record ? [target.record] : [], since: read ? secondsOf(day, read.time) : t, ...(looked ? { looked } : {}) });
+    return { target, ok: true, reply, observation: records.observation, ...(records.evidence ? { evidence: records.evidence } : {}) };
+  } catch (err) {
+    return { target, ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** A fresh look at a facing of the simulated store: draws the frame its shelf camera would take now, and asks the model. */
+export async function lookAtShelf(day: IndexedDay, target: LookTarget, t: number, seq: number, ask = askSecondLook): Promise<LookOutcome> {
+  const picture = await shelfPicture(day.files, target.facing, t).catch(() => null);
+  if (!picture) return { target, ok: false, error: "Couldn't draw a frame of that facing." };
+  return lookAt(day, target, t, seq, { image: picture.url, closeUp: picture.closeUp }, ask);
+}
+

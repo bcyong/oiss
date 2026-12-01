@@ -6,7 +6,9 @@ import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskDat
 import { effectivePrivacy } from "../versions.ts";
 import { AGENTS, type AgentId, type ToolName } from "./agents.ts";
 import type { ForecastRun } from "./forecast.ts";
+import { MAX_LOOKS, type LookRun, type LookTarget } from "./look.ts";
 import { runRecordTool } from "./recordTools.ts";
+import { visionModelName } from "./secondLookShared.ts";
 
 /**
  * The assistant's tools. Each one reads the day's OISS records as they stood at time t, the demo's
@@ -886,6 +888,75 @@ export interface ToolContext {
   peers?: PeerStore[];
   /** The stock forecast at the question's time, run once by the page before the tool reads it. */
   forecast?: ForecastRun;
+  /** The looks the page took for this call of look_at_shelf or look_at_evidence, before the tool reads them. */
+  looks?: LookRun;
+}
+
+/** The facings look_at_shelf looks at: those named, or the top out-of-stock ones, each with its latest shelf read. */
+export function shelfLookTargets(day: IndexedDay, t: number, args: ToolArgs): { targets: LookTarget[]; refused: { id: string; reason: string }[] } {
+  const named = Array.isArray(args.facings) ? [...new Set(args.facings.map(str).filter(Boolean))] : [];
+  const refused: { id: string; reason: string }[] = [];
+  const latestRead = (id: string) => {
+    const index = day.facingById.get(id);
+    if (index === undefined) return undefined;
+    const v = day.facings[index]!;
+    const i = lastAtOrBefore(v.statusTimes, t);
+    return { facing: id, ...(i >= 0 ? { record: v.statusObs[i]!.id } : {}) };
+  };
+  if (named.length) {
+    const targets: LookTarget[] = [];
+    for (const id of named) {
+      const target = latestRead(id);
+      if (target) targets.push(target);
+      else refused.push({ id, reason: "There is no facing with this id; copy a facing id from a tool result." });
+    }
+    return { targets, refused };
+  }
+  const status = ["low_stock", "both"].includes(str(args.status)) ? str(args.status) : "out_of_stock";
+  const rows = (shelfGaps(day, t, { status, limit: MAX_LOOKS }).facings ?? []) as { facing: string; record: string }[];
+  return { targets: rows.map((r) => ({ facing: r.facing, record: r.record })), refused };
+}
+
+/** What each look saw, beside the shelf read it checked. */
+function lookAtShelfTool(day: IndexedDay, _t: number, _args: ToolArgs, ctx: ToolContext): ToolResult {
+  const run = ctx.looks;
+  if (!run) return { error: "The page didn't take any looks." };
+  const facings = run.outcomes.map((o) => {
+    const index = day.facingById.get(o.target.facing);
+    const v = index === undefined ? undefined : day.facings[index];
+    const read = o.target.record ? (day.byId.get(o.target.record) as OissRecord<ShelfObservationData> | undefined) : undefined;
+    const base = { ...(v ? { ...itemOf(day, v), ...where(day, v) } : { facing: o.target.facing }), shelfReadChecked: read && { record: read.id, at: clock(secondsOf(day, read.time)), status: read.data.status && STATUS_LABEL[read.data.status], reportedBy: observer(read) } };
+    if (!o.ok) return { ...base, look: "failed", why: o.error };
+    const c = crossCheckOf(o.observation);
+    return {
+      ...base,
+      look: {
+        record: o.observation.id,
+        frame: o.evidence?.id ?? o.observation.data.evidence?.[0],
+        at: clock(secondsOf(day, o.observation.time)),
+        model: visionModelName(o.reply.model),
+        saw: STATUS_LABEL[o.reply.status],
+        confidence: o.reply.confidence,
+        reason: o.reply.reason,
+        agreesWithShelfRead: read?.data.status ? read.data.status === o.reply.status : undefined,
+        crossCheck: c && { verdict: c.verdict, records: c.checks.map((x) => ({ record: x.record, from: x.from, says: x.says, at: clock(secondsOf(day, x.at)), fits: x.agrees })) },
+      },
+    };
+  });
+  const taken = run.outcomes.filter((o) => o.ok);
+  const differ = taken.filter((o) => o.ok && o.target.record && (day.byId.get(o.target.record) as OissRecord<ShelfObservationData> | undefined)?.data.status !== o.reply.status).length;
+  const failed = run.outcomes.length - taken.length;
+  const answer = [
+    taken.length ? `Looked again at ${plural(taken.length, "facing", "facings")}: ${differ ? `${differ} ${differ === 1 ? "doesn't" : "don't"} match the last shelf read` : "every look matches the last shelf read"}.` : run.outcomes.length ? "No look could be taken." : "There was no facing to look at.",
+    taken.length && failed ? `${plural(failed, "more look", "more looks")} failed.` : undefined,
+    run.skipped.length ? `${plural(run.skipped.length, "facing was", "facings were")} left out: a question takes at most ${MAX_LOOKS} looks.` : undefined,
+  ].filter(Boolean).join(" ");
+  return {
+    answer,
+    facings,
+    refused: run.refused.length ? run.refused : undefined,
+    note: "Each look is a fresh frame from the facing's shelf camera, read by the vision model named; look.record is the ShelfObservation it made, which cites the frame. It is one more read, not proof: when it doesn't match the shelf read, a person should check before acting. crossCheck says how the look fits the facing's restocking task and any later read.",
+  };
 }
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
@@ -975,6 +1046,7 @@ const RUN: Partial<Record<ToolName, (day: IndexedDay, t: number, args: ToolArgs,
   vendor_disagreements: vendorDisagreements,
   compare_stores: (day, t, _args, ctx) => compareStores(day, t, ctx.peers),
   stock_forecast: (day, t, args, ctx) => stockForecast(day, t, args, ctx.forecast),
+  look_at_shelf: lookAtShelfTool,
   propose_task: () => ({}),
 };
 
@@ -983,7 +1055,7 @@ export function runTool(day: IndexedDay, t: number, agent: AgentId, name: string
   if (!(AGENTS[agent].tools as string[]).includes(name)) return { error: `The ${AGENTS[agent].name} has no tool named ${name}.` };
   try {
     // The Explorer's records agent has tools of its own, built only on what the spec defines.
-    if (agent === "records") return runRecordTool(day, t, name, args ?? {});
+    if (agent === "records") return runRecordTool(day, t, name, args ?? {}, ctx);
     if (name === "propose_task") return proposeTask(day, t, agent, args ?? {});
     const run = RUN[name as ToolName];
     if (!run) return { error: `The ${AGENTS[agent].name} has no tool named ${name}.` };

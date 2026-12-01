@@ -1,7 +1,9 @@
-import { clock, lastAtOrBefore, secondsOf, type IndexedDay } from "../day.ts";
+import { clock, lastAtOrBefore, SECOND_LOOK_SOURCE_SUFFIX, secondsOf, type IndexedDay } from "../day.ts";
 import { TASK_KIND, typeName } from "../describe.ts";
-import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind, ZoneMetricData } from "../oiss.ts";
-import { getRecord, type Proposal, type ToolArgs, type ToolResult } from "./tools.ts";
+import type { AnyRecord, EvidenceData, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind, ZoneMetricData } from "../oiss.ts";
+import { MAX_LOOKS, type LookTarget } from "./look.ts";
+import { visionModelName } from "./secondLookShared.ts";
+import { getRecord, type Proposal, type ToolArgs, type ToolContext, type ToolResult } from "./tools.ts";
 
 /**
  * The records agent's tools, for the Explorer. They know only what the OISS spec defines: record types and their
@@ -313,8 +315,83 @@ function proposeGenericTask(day: IndexedDay, t: number, a: ToolArgs): ToolResult
   return { decision: "proposed", proposal: d.proposal, answer: `Proposed "${d.proposal.title}". The page shows it with an Approve button; approving adds the Task record.` };
 }
 
+/** Why an Evidence record's image can't be looked at, or undefined when it can: a still image of one facing in the layout. */
+function notLookable(day: IndexedDay, ev: OissRecord<EvidenceData>): string | undefined {
+  if (!ev.data.mediaType.startsWith("image/")) return `It is a ${ev.data.mediaType} clip; only still images of a shelf are looked at.`;
+  if (!ev.data.location.facing) return "It isn't an image of a shelf facing; only images of a shelf facing are looked at, never images of people.";
+  if (!day.facingById.has(ev.data.location.facing)) return `Its facing ${ev.data.location.facing} isn't in the StoreLayout.`;
+  return undefined;
+}
+
+const isLook = (r: AnyRecord) => r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX);
+
+/**
+ * What look_at_evidence looks at: the image of the Evidence record named, or the one the ShelfObservation named
+ * cites; with no id, the images behind the latest out-of-stock and low-stock reads, newest first.
+ */
+export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs): { targets: LookTarget[]; refused: { id: string; reason: string }[] } {
+  const id = str(args.id);
+  const refused: { id: string; reason: string }[] = [];
+  const has = (r: AnyRecord | undefined) => !!r && secondsOf(day, r.time) <= t;
+  const imageOf = (obs: OissRecord<ShelfObservationData>) => (obs.data.evidence ?? []).map((e) => day.evidence.get(e)).find((ev): ev is OissRecord<EvidenceData> => !!ev && has(ev) && !notLookable(day, ev));
+  if (id) {
+    const r = day.byId.get(id);
+    if (!has(r)) return { targets: [], refused: [{ id, reason: "No record with this id has arrived by now." }] };
+    if (r!.type === "oiss.Evidence") {
+      const ev = r as OissRecord<EvidenceData>;
+      const why = notLookable(day, ev);
+      if (why) return { targets: [], refused: [{ id, reason: why }] };
+      // The latest read that cites this image, which the look checks.
+      const cites = arrived(day, t).filter((x): x is OissRecord<ShelfObservationData> => x.type === "oiss.ShelfObservation" && !isLook(x) && !!(x as OissRecord<ShelfObservationData>).data.evidence?.includes(id)).at(-1);
+      return { targets: [{ facing: ev.data.location.facing!, evidence: id, ...(cites ? { record: cites.id } : {}) }], refused };
+    }
+    if (r!.type === "oiss.ShelfObservation") {
+      const obs = r as OissRecord<ShelfObservationData>;
+      const ev = imageOf(obs);
+      if (!ev) return { targets: [], refused: [{ id, reason: obs.data.evidence?.length ? "None of the Evidence it cites is a still image of a shelf facing that has arrived by now." : "It cites no Evidence." }] };
+      return { targets: [{ facing: ev.data.location.facing!, evidence: ev.id, record: obs.id }], refused };
+    }
+    return { targets: [], refused: [{ id, reason: `It is a ${typeName(r!.type)}; give an Evidence or ShelfObservation id.` }] };
+  }
+  const found: { at: number; target: LookTarget }[] = [];
+  for (const v of day.facings) {
+    const i = lastAtOrBefore(v.statusTimes, t);
+    const obs = i < 0 ? undefined : v.statusObs[i];
+    if (!obs || isLook(obs) || (obs.data.status !== "out_of_stock" && obs.data.status !== "low_stock")) continue;
+    const ev = imageOf(obs);
+    if (ev) found.push({ at: v.statusTimes[i]!, target: { facing: v.facing.id, evidence: ev.id, record: obs.id } });
+  }
+  return { targets: found.sort((a, b) => b.at - a.at).slice(0, MAX_LOOKS).map((f) => f.target), refused };
+}
+
+/** What each look at an image saw, beside the record that cited the image. */
+function lookAtEvidence(day: IndexedDay, ctx: ToolContext): ToolResult {
+  const run = ctx.looks;
+  if (!run) return { error: "The page didn't take any looks." };
+  const looks = run.outcomes.map((o) => {
+    const ev = o.target.evidence ? day.evidence.get(o.target.evidence) : undefined;
+    const read = o.target.record ? (day.byId.get(o.target.record) as OissRecord<ShelfObservationData> | undefined) : undefined;
+    const base = {
+      evidence: o.target.evidence,
+      image: ev && { mediaType: ev.data.mediaType, takenAt: clock(secondsOf(day, ev.data.window.end)), location: ev.data.location },
+      recordChecked: read && { id: read.id, time: clock(secondsOf(day, read.time)), source: read.data.provenance.system, status: read.data.status },
+    };
+    if (!o.ok) return { ...base, look: "failed", why: o.error };
+    return { ...base, look: { id: o.observation.id, model: visionModelName(o.reply.model), status: o.reply.status, confidence: o.reply.confidence, reason: o.reply.reason, agreesWithRecord: read?.data.status ? read.data.status === o.reply.status : undefined } };
+  });
+  const taken = run.outcomes.filter((o) => o.ok).length;
+  const differ = looks.filter((l) => typeof l.look === "object" && l.look.agreesWithRecord === false).length;
+  const nothing = !run.outcomes.length && !run.refused.length ? "No out-of-stock or low-stock ShelfObservation cites a still image of its facing, so there was nothing to look at." : undefined;
+  return {
+    answer: nothing ?? [taken ? `A vision model read ${taken} image${taken === 1 ? "" : "s"} again; ${differ ? `${differ} ${differ === 1 ? "doesn't" : "don't"} match the record that cited ${differ === 1 ? "it" : "them"}` : "each matches the record that cited it"}.` : "No image could be read.", run.skipped.length ? `${run.skipped.length} more left out: a question takes at most ${MAX_LOOKS} looks.` : ""].filter(Boolean).join(" "),
+    looks,
+    refused: run.refused.length ? run.refused : undefined,
+    note: "look.id is the new ShelfObservation the look added, which cites the same Evidence. It is one more read of the same image, not proof: when it doesn't match, a person should check the image.",
+  };
+}
+
 /** Runs one of the records agent's tools. */
-export function runRecordTool(day: IndexedDay, t: number, name: string, args: ToolArgs): ToolResult {
+export function runRecordTool(day: IndexedDay, t: number, name: string, args: ToolArgs, ctx: ToolContext = {}): ToolResult {
   switch (name) {
     case "records_overview":
       return overview(day, t);
@@ -330,6 +407,8 @@ export function runRecordTool(day: IndexedDay, t: number, name: string, args: To
       return layoutLookup(day, args);
     case "task_history":
       return taskHistory(day, t, args);
+    case "look_at_evidence":
+      return lookAtEvidence(day, ctx);
     case "propose_task":
       return proposeGenericTask(day, t, args);
     default:

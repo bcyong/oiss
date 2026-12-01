@@ -51,7 +51,11 @@ test("the records agent knows OISS, not this store: no conventions in its prompt
 
 test("the suggested questions follow the record types loaded", () => {
   assert.deepEqual(recordsQuestions(new Set(["oiss.StoreLayout", "oiss.ZoneMetric"])), ["What do these records cover?", "How busy has each zone been?"]);
-  assert.equal(recordsQuestions(new Set(["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task"])).length, 7);
+  const all = recordsQuestions(new Set(["oiss.StoreLayout", "oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Incident", "oiss.Evidence", "oiss.Task"]));
+  assert.equal(all.length, 8);
+  // Shelf images to check the shelf reads against only when both are loaded.
+  assert.ok(all.includes("Do the shelf images back up the latest out-of-stocks?"));
+  assert.ok(!recordsQuestions(new Set(["oiss.StoreLayout", "oiss.Evidence"])).includes("Do the shelf images back up the latest out-of-stocks?"));
 });
 
 test("the overview counts what has arrived, by type and source", () => {
