@@ -59,7 +59,7 @@ const RECORD_TYPES = [
   { slug: "feed-status", type: "FeedStatus", about: "a feed", what: "What one feed covered over an interval, how completely, and any outage." },
   { slug: "sales-summary", type: "SalesSummary", about: "an item (its GTIN)", what: "Units sold and sales value for one item over an interval, aggregate only." },
   { slug: "inventory", type: "Inventory", about: "an item (its GTIN)", what: "Units on hand on the sales floor and in the backroom, and on order." },
-  { slug: "annotation", type: "Annotation", about: "a record", what: "A comment on records that already exist, such as a second look at a shelf read or a review of an incident. It never changes the state of what they describe." },
+  { slug: "annotation", type: "Annotation", about: "a record", privacy: "any, at least that of the records it comments on", what: "A comment on records that already exist, such as a second look at a shelf read or a review of an incident. It never changes the state of what they describe." },
 ] as const;
 
 const PAGES = [{ slug: "envelope", label: "Envelope" }, ...RECORD_TYPES.map((r) => ({ slug: r.slug, label: r.type })), { slug: "shared", label: "Shared definitions" }, { slug: "vocabularies", label: "Vocabularies" }];
@@ -240,7 +240,7 @@ function RecordPage({ slug }: { slug: (typeof RECORD_TYPES)[number]["slug"] }) {
         <dt>subject</dt>
         <dd>{meta.about}</dd>
         <dt>Privacy class</dt>
-        <dd>{privacy.map(humanize).join(" or ")}</dd>
+        <dd>{privacy.length ? privacy.map(humanize).join(" or ") : ("privacy" in meta ? meta.privacy : "any")}</dd>
         <dt>Schema</dt>
         <dd>
           <a href={`https://github.com/bcyong/oiss/blob/main/schemas/v${CURRENT}/${slug}.schema.json`} target="_blank" rel="noopener noreferrer">{slug}.schema.json</a>
@@ -302,7 +302,7 @@ function EnvelopePage() {
               <td>
                 <a href={`#${r.slug}`}>{r.type}</a>
               </td>
-              <td>{(privacy.get(`oiss.${r.type}`) ?? []).map(humanize).join(" or ")}</td>
+              <td>{privacy.get(`oiss.${r.type}`)?.map(humanize).join(" or ") ?? ("privacy" in r ? r.privacy : "any")}</td>
             </tr>
           ))}
         </tbody>
