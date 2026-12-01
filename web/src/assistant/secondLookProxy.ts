@@ -17,7 +17,8 @@ import { SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL, SECOND_LOOK_LIMITS, SECO
  * "under a quarter" poorly, so letting code make the call fixed half-full facings it called low and verdicts
  * that contradicted its own reason. On 378 fresh test frames Cosmos 3 Nano answered 95% right this way and
  * 87% with the site's question (oiss-metropolis-lab, local-cosmos). COSMOS_URL can point Cosmos at its own
- * OpenAI-compatible server, such as llama.cpp's llama-server, with COSMOS_API_KEY if that server wants one.
+ * OpenAI-compatible server, such as llama.cpp's llama-server, with COSMOS_API_KEY if that server wants one;
+ * if that server can't give an answer for any reason, Nemotron 3 Nano Omni is asked once instead.
  */
 
 export interface SecondLookEnv {
@@ -30,12 +31,17 @@ export interface SecondLookEnv {
   cosmosKey?: string;
   fetch?: typeof fetch;
   now?: () => number;
+  /** For tests: shorter limits than the 35 and 20 seconds below. */
+  timeoutsMs?: { first: number; fallback: number };
 }
 
 export const SECOND_LOOK_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
-/** Netlify ends a synchronous function after 60 seconds: the first model gets 35, a fallback what is left. */
-const FIRST_TIMEOUT_MS = 35_000;
-const FALLBACK_TIMEOUT_MS = 20_000;
+/**
+ * Netlify ends a synchronous function after 60 seconds: the first model gets 35, a fallback what is left.
+ * Cosmos 3 Nano answers in 3 to 4 seconds once loaded and about 13 on a cold start, so 35 leaves it plenty.
+ */
+export const FIRST_TIMEOUT_MS = 35_000;
+export const FALLBACK_TIMEOUT_MS = 20_000;
 
 const DATA_URL = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 const NAME = /^[\p{L}\p{N} ,.'&%()/-]+$/u;
@@ -224,7 +230,9 @@ async function callModel(input: SecondLookInput, model: string, env: SecondLookE
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    return { ok: false, timeout: err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") };
+    const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    console.warn(`${model} ${timeout ? `didn't answer within ${timeoutMs / 1000} s` : `couldn't be reached: ${err instanceof Error ? err.message : String(err)}`}`);
+    return { ok: false, timeout };
   }
   if (!res.ok) {
     // The status and the start of NVIDIA's error go to the function's own log, never to the page.
@@ -266,12 +274,18 @@ export async function handleSecondLook(request: Request, env: SecondLookEnv): Pr
   const input = validateSecondLook(body);
   if (typeof input === "string") return fail(400, "bad_request", input);
 
-  const first = await callModel(input, model, env, FIRST_TIMEOUT_MS);
+  const timeouts = env.timeoutsMs ?? { first: FIRST_TIMEOUT_MS, fallback: FALLBACK_TIMEOUT_MS };
+  const first = await callModel(input, model, env, timeouts.first);
   if (first.ok) return json(200, { model, ...first.verdict } satisfies SecondLookReply);
-  // Try the other vision model once when this one is gone, refuses the picture or gives no verdict, but
-  // not when NVIDIA is busy, turned the key down or ran out of time, nor without an NVIDIA key to ask it with.
-  if (env.key && model !== SECOND_LOOK_FALLBACK_MODEL && !first.timeout && first.status !== undefined && first.status !== 429 && first.status !== 401 && first.status !== 403) {
-    const second = await callModel(input, SECOND_LOOK_FALLBACK_MODEL, env, FALLBACK_TIMEOUT_MS);
+  // Try Nemotron 3 Nano Omni once when the model asked first gave no verdict, and there is an NVIDIA key to
+  // ask it with. A Cosmos model on its own server (COSMOS_URL) shares nothing with NVIDIA, so any failure
+  // there falls back: unreachable, too slow, busy, turned down or wrong. At NVIDIA the other model is behind
+  // the same endpoint and key, so there is no second try when NVIDIA couldn't be reached, ran out of time,
+  // is busy or turned the key down; only when the model is gone, refuses the picture or gives no verdict.
+  const ownServer = reasons(model) && !!env.cosmosUrl;
+  const nvidiaMightAnswer = !first.timeout && first.status !== undefined && first.status !== 429 && first.status !== 401 && first.status !== 403;
+  if (env.key && model !== SECOND_LOOK_FALLBACK_MODEL && (ownServer || nvidiaMightAnswer)) {
+    const second = await callModel(input, SECOND_LOOK_FALLBACK_MODEL, env, timeouts.fallback);
     if (second.ok) return json(200, { model: SECOND_LOOK_FALLBACK_MODEL, ...second.verdict } satisfies SecondLookReply);
   }
   if (first.timeout) return fail(504, "timeout", "The vision model took too long to answer.");
