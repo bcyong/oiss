@@ -48,6 +48,8 @@ test("roles, systems and vendors must come from the tool results or the question
 
 test("only record ids go in citation brackets", () => {
   assert.deepEqual(nonRecordCitations("Two are open [inc-20261117-000004, task-20261117-000010-v2]."), []);
+  // A look an agent took is a record too.
+  assert.deepEqual(nonRecordCitations("Still empty [so-20261117-005187][so-20261117-look-004]."), []);
   assert.deepEqual(nonRecordCitations("Three exceptions [checkout_incidents]; see [the guide](https://example.com)."), ["[checkout_incidents]"]);
 });
 

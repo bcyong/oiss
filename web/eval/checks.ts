@@ -111,7 +111,7 @@ export function unknownRoles(answer: string, toolText: string, question = ""): s
   return [...new Set(out)];
 }
 
-const CITED_ID = /^[a-z]{2,4}(?:-[a-z]{2,4})?-\d{8}-\d{6}(?:-v\d+)?$/;
+const CITED_ID = /^[a-z]{2,4}(?:-[a-z]{2,4})?-\d{8}-(?:\d{6}|look-\d{3})(?:-v\d+)?$/;
 
 /** Things in citation brackets that aren't record ids, such as [checkout_incidents]. Markdown links are left alone. */
 export function nonRecordCitations(answer: string): string[] {
