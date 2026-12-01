@@ -1,6 +1,6 @@
 import { clock, type IndexedDay } from "../day.ts";
 import { AGENTS, LIMITS, parseRoute, startTools, TOOLS, type AgentId } from "./agents.ts";
-import type { ChatMessage, SafetyCheck, StepReply, StepRequest, ToolCall } from "./proxy.ts";
+import { readStep, StepError, type ChatMessage, type SafetyCheck, type StepReply, type StepRequest, type ToolCall } from "./proxy.ts";
 import { runForecast, type Forecaster } from "./forecast.ts";
 import { idsIn, runTool, type PeerStore, type Proposal, type ToolArgs, type ToolContext } from "./tools.ts";
 
@@ -10,7 +10,8 @@ import { idsIn, runTool, type PeerStore, type Proposal, type ToolArgs, type Tool
  * day at the playback time the question was asked; the model sees only what they return.
  */
 
-export type Step = (req: StepRequest) => Promise<StepReply>;
+/** One step of a question. onDraft hears the answer as the model writes it, when the step streams. */
+export type Step = (req: StepRequest, onDraft?: (text: string) => void) => Promise<StepReply>;
 
 export interface ToolUse {
   name: string;
@@ -65,21 +66,33 @@ export class AssistantError extends Error {
 /** Calls the server function. */
 export const httpStep =
   (url = "/api/assistant"): Step =>
-  async (req) => {
+  async (req, onDraft) => {
     let res: Response;
     try {
       res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
     } catch {
       throw new AssistantError("network", "Couldn't reach the assistant.");
     }
-    const body = (await res.json().catch(() => null)) as (StepReply & { code?: string; error?: string }) | null;
-    if (!res.ok || !body?.message) {
-      if (res.status === 404) throw new AssistantError("not_deployed", "The assistant runs on the deployed site, not on the local dev server.");
-      if (body?.code === "blocked") throw new AssistantError("blocked", body.error ?? "The safety check turned this question down.");
-      throw new AssistantError(body?.code ?? "upstream", body?.error ?? `The assistant answered ${res.status}.`);
-    }
-    return body;
+    return stepReply(res, onDraft);
   };
+
+/** Reads a step's reply from the server, streamed or whole, as the page and the answer check both do. */
+export async function stepReply(res: Response, onDraft?: (text: string) => void): Promise<StepReply> {
+  try {
+    return await readStep(res, onDraft);
+  } catch (err) {
+    if (err instanceof StepError) {
+      if (err.status === 404 && err.code === "not_deployed") throw new AssistantError("not_deployed", "The assistant runs on the deployed site, not on the local dev server.");
+      throw new AssistantError(err.code, err.message);
+    }
+    throw new AssistantError("network", "The assistant's answer was cut off.");
+  }
+}
+
+/** The answer as the visitor sees it while the model is still writing it. */
+export function draftText(raw: string): string {
+  return dropProposalTalk(dropToolCitations(clean(raw.replace(/<think>[\s\S]*$/, ""))));
+}
 
 const MAX_TOOL_CHARS = 9000;
 
@@ -171,7 +184,7 @@ export function citations(text: string): string[] {
 /** Gets the other stores of the district, simulating them first if they aren't ready. */
 export type LoadPeers = () => Promise<PeerStore[]>;
 
-export async function ask(day: IndexedDay, t: number, question: string, step: Step, onProgress?: (note: string) => void, loadPeers?: LoadPeers, forecaster?: Forecaster): Promise<Answer> {
+export async function ask(day: IndexedDay, t: number, question: string, step: Step, onProgress?: (note: string) => void, loadPeers?: LoadPeers, forecaster?: Forecaster, onDraft?: (text: string) => void): Promise<Answer> {
   const q = question.trim().slice(0, LIMITS.maxQuestionChars);
   let calls = 0;
   let agent: AgentId;
@@ -232,7 +245,15 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
   while (calls < LIMITS.maxModelCalls) {
     calls++;
     const final = calls === LIMITS.maxModelCalls;
-    const { message, model, safety: checked } = await step({ step: "agent", agent, store, now, messages, final });
+    let writing = false;
+    const { message, model, safety: checked } = await step({ step: "agent", agent, store, now, messages, final }, (raw) => {
+      const shown = draftText(raw);
+      if (shown && !writing) {
+        writing = true;
+        onProgress?.("Writing the answer");
+      }
+      onDraft?.(shown);
+    });
     models.agent = model ?? models.agent;
     if (checked) safety.answer = checked;
     const wanted = final ? [] : (message.tool_calls ?? []).slice(0, MAX_CALLS_PER_TURN);
@@ -240,6 +261,8 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
       text = dropToolCitations(clean(message.content ?? ""));
       break;
     }
+    // Words the model wrote before asking for more tools aren't the answer.
+    onDraft?.("");
     messages.push({ role: "assistant", content: message.content ?? null, tool_calls: wanted });
     for (const c of wanted) {
       onProgress?.(`Reading ${c.function.name.replaceAll("_", " ")}`);

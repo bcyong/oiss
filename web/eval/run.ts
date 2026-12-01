@@ -19,10 +19,10 @@ import { appendFileSync } from "node:fs";
 import { DISTRICT_PEERS, runDay } from "@oiss/sim";
 import { simulatePeerStore } from "../src/peers.ts";
 import { SAMPLE_QUESTIONS } from "../src/assistant/agents.ts";
-import { DEFAULT_MODEL, FALLBACK_MODEL, handleAssistant, type StepReply, type StepRequest } from "../src/assistant/proxy.ts";
+import { DEFAULT_MODEL, FALLBACK_MODEL, handleAssistant, type StepRequest } from "../src/assistant/proxy.ts";
 import { handleForecast } from "../src/assistant/forecastProxy.ts";
 import { httpForecast, type Forecaster } from "../src/assistant/forecast.ts";
-import { ask, AssistantError, httpStep, type Step } from "../src/assistant/run.ts";
+import { ask, httpStep, stepReply, type Step } from "../src/assistant/run.ts";
 import { clock, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { checkAnswer, type Finding } from "./checks.ts";
@@ -61,7 +61,7 @@ interface Row {
 }
 
 /** Every model step's time, so the log shows how close each comes to the server's limit. */
-const stepTimes: { question: string; time: string; step: string; seconds: number; model?: string; error?: string }[] = [];
+const stepTimes: { question: string; time: string; step: string; seconds: number; firstWords?: number; model?: string; error?: string }[] = [];
 const answerModel = process.env.NVIDIA_MODEL || DEFAULT_MODEL;
 
 // The stock forecast goes to NVIDIA Kumo Relational the same way: in process, or through a deployed site.
@@ -94,12 +94,16 @@ for (const t of TIMES) {
     forecastNote = "";
     // The tool results the model last saw, which every fact in the answer has to come from.
     let toolText = "";
-    const timed: Step = async (req: StepRequest) => {
+    const timed: Step = async (req: StepRequest, onDraft) => {
       const started = Date.now();
+      let firstWords: number | undefined;
       const name = req.step === "route" ? "route" : req.messages.at(-1)?.role === "user" && req.messages.length > 1 ? "propose" : req.final ? "final" : "agent";
-      const record = (extra: { model?: string; error?: string }) => stepTimes.push({ question, time: clock(t), step: name, seconds: (Date.now() - started) / 1000, ...extra });
+      const record = (extra: { model?: string; error?: string }) => stepTimes.push({ question, time: clock(t), step: name, seconds: (Date.now() - started) / 1000, firstWords, ...extra });
       try {
-        const reply = await step(req);
+        const reply = await step(req, (draft) => {
+          firstWords ??= (Date.now() - started) / 1000;
+          onDraft?.(draft);
+        });
         record({ model: reply.model });
         return reply;
       } catch (err) {
@@ -107,14 +111,12 @@ for (const t of TIMES) {
         throw err;
       }
     };
-    const step: Step = async (req: StepRequest) => {
+    const step: Step = async (req: StepRequest, onDraft) => {
       if (req.step === "agent") toolText = req.messages.filter((m) => m.role === "tool").map((m) => m.content).join("\n");
-      if (url) return httpStep(url)(req);
+      if (url) return httpStep(url)(req, onDraft);
       // Each question looks like its own visitor, so the server's per-visitor limit doesn't trip.
       const res = await handleAssistant(new Request("https://eval.invalid/api/assistant", { method: "POST", headers: { "content-type": "application/json", "x-nf-client-connection-ip": `eval-${n}` }, body: JSON.stringify(req) }), { key, model: process.env.NVIDIA_MODEL, routerModel: process.env.NVIDIA_ROUTER_MODEL, safetyModel: process.env.NVIDIA_SAFETY_MODEL });
-      const body = (await res.json()) as StepReply & { code?: string; error?: string };
-      if (!res.ok) throw new AssistantError(body.code ?? "upstream", body.error ?? `HTTP ${res.status}`);
-      return body;
+      return stepReply(res, onDraft);
     };
     const attempt = async (): Promise<Row> => {
       try {
@@ -143,7 +145,7 @@ for (const t of TIMES) {
     console.log(`${r.error ? "ERROR" : r.findings.length ? "FAIL " : "pass "} ${r.time}  ${question}${r.firstTry && !r.findings.length ? " (on the second try)" : ""}`);
     if (r.safety) console.log(`        safety: ${r.safety}; ${r.proposals} task(s) proposed, ${r.turnedDown ?? 0} turned down by the store's rules`);
     if (forecastNote) console.log(`        forecast: ${forecastNote}`);
-    console.log(`        ${r.seconds!.toFixed(1)} s in all: ${mine.map((s) => `${s.step} ${s.seconds.toFixed(1)} s${s.error ? " (error)" : s.step !== "route" && s.model === FALLBACK_MODEL && answerModel !== FALLBACK_MODEL ? " (fast model)" : ""}`).join(", ")}`);
+    console.log(`        ${r.seconds!.toFixed(1)} s in all: ${mine.map((s) => `${s.step} ${s.seconds.toFixed(1)} s${s.firstWords !== undefined ? ` (words from ${s.firstWords.toFixed(1)} s)` : ""}${s.error ? " (error)" : s.step !== "route" && s.model === FALLBACK_MODEL && answerModel !== FALLBACK_MODEL ? " (fast model)" : ""}`).join(", ")}`);
     for (const f of r.findings) console.log(`        ${f.check}: ${f.detail}`);
     if (r.error) console.log(`        ${r.error}`);
     // A failed answer's own words, so the log shows what the check caught.
