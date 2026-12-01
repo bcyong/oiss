@@ -261,8 +261,18 @@ const lookBody = { image, closeUp, item: "Cola 12 Pack", category: "Soda" };
 type Call = { url: string; auth?: string; body: Record<string, any>; signal: AbortSignal };
 type Server = (signal: AbortSignal) => Promise<Response>;
 const refuses: Server = () => Promise.reject(new TypeError("fetch failed"));
-/** Takes the request and never answers, until the server's own time limit aborts it. */
-const hangs: Server = (signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+/**
+ * Takes the request and never answers, until the server's own time limit aborts it. AbortSignal.timeout's
+ * timer doesn't keep Node running, so the server holds the process open itself, as an open connection would.
+ */
+const hangs: Server = (signal) =>
+  new Promise((_, reject) => {
+    const open = setInterval(() => {}, 1_000);
+    signal.addEventListener("abort", () => {
+      clearInterval(open);
+      reject(signal.reason);
+    });
+  });
 const answers = (status: number): Server => () => Promise.resolve(new Response("upstream detail", { status }));
 const nemotronAnswers: Server = () => Promise.resolve(reply('{"status": "low_stock", "confidence": 0.7, "reason": "One unit left."}'));
 /** A network where the Cosmos server and NVIDIA each behave as told, recording every request. */
