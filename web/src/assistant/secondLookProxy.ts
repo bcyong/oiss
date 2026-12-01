@@ -16,7 +16,7 @@ import { SECOND_LOOK_FALLBACK_MODEL, SECOND_LOOK_MODEL, SECOND_LOOK_LIMITS, SECO
  * holds it to that), and this function applies the store's rule to that. Cosmos sees well but applies
  * "under a quarter" poorly, so letting code make the call fixed half-full facings it called low and verdicts
  * that contradicted its own reason. On 378 fresh test frames Cosmos 3 Nano answered 95% right this way and
- * 87% with the site's question (oiss-metropolis-lab, local-cosmos). COSMOS_URL can point Cosmos at its own
+ * 87% with the site's question. COSMOS_URL can point Cosmos at its own
  * OpenAI-compatible server, such as llama.cpp's llama-server, with COSMOS_API_KEY if that server wants one;
  * if that server can't give an answer for any reason, Nemotron 3 Nano Omni is asked once instead.
  */

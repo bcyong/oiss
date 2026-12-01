@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { runDay } from "@oiss/sim";
@@ -11,14 +12,43 @@ import { fromDayFiles, parseValues, readTexts, type LoadedText } from "../src/ex
 import type { DayFiles } from "../src/load.ts";
 import type { AnyRecord } from "../src/oiss.ts";
 
-// A day folder exactly as oiss-metropolis-lab's writer produces it (its own fixture, copied here): a StoreLayout with
-// zones and cameras only, four ZoneMetrics, empty files for the other record types, a manifest, and no item master.
-const LAB = resolve(import.meta.dirname, "fixtures/lab-example/2026-11-17");
-const labFolder = (): LoadedText[] => readdirSync(LAB).map((f) => ({ name: `lab-example/2026-11-17/${f}`, text: readFileSync(resolve(LAB, f), "utf8") }));
-
 const sim = runDay({ seed: 20261117, date: "2026-11-17" });
 const golden: DayFiles = { store: sim.records.storeLayout.oissstore, date: "2026-11-17", seed: 20261117, origin: "golden", records: sim.records as unknown as DayFiles["records"], itemMaster: sim.itemMaster };
 const jsonl = (rs: unknown[]) => rs.map((r) => JSON.stringify(r)).join("\n") + "\n";
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** The simulator's day as a day folder: one file per record type, the item master and a manifest of counts and hashes. */
+function dayFolder(files: DayFiles = golden): LoadedText[] {
+  const r = files.records;
+  const lists: [string, unknown[]][] = [
+    ["shelf-observations.jsonl", r.shelfObservations],
+    ["zone-metrics.jsonl", r.zoneMetrics],
+    ["shopper-paths.jsonl", r.shopperPaths],
+    ["evidence.jsonl", r.evidence ?? []],
+    ["incidents.jsonl", r.incidents ?? []],
+    ["tasks.jsonl", r.tasks ?? []],
+  ];
+  const texts: LoadedText[] = [{ name: "store-layout.json", text: JSON.stringify(r.storeLayout) }, ...lists.map(([name, rs]) => ({ name, text: jsonl(rs) }))];
+  const manifest = { store: files.store, date: files.date, files: Object.fromEntries(texts.map((t) => [t.name, { records: t.name.endsWith(".json") ? 1 : t.text.split("\n").filter(Boolean).length, sha256: sha256(t.text) }])) };
+  return [...texts, { name: "item-master.json", text: JSON.stringify(files.itemMaster) }, { name: "manifest.json", text: JSON.stringify(manifest) }].map((t) => ({ ...t, name: `${files.store}/${files.date}/${t.name}` }));
+}
+
+/**
+ * The simulator's day reduced to what the schemas require: a StoreLayout with only its store and zones, and
+ * ZoneMetrics without the metrics or confidence they may leave out. Any producer may write a day like this.
+ */
+function bareDay(): LoadedText[] {
+  const layout = structuredClone(golden.records.storeLayout) as unknown as { data: Record<string, unknown> };
+  for (const k of ["fixtures", "shelves", "facings", "cameras", "planogramVersion"]) delete layout.data[k];
+  delete (layout.data.store as Record<string, unknown>).storeNumber;
+  const metrics = golden.records.zoneMetrics.filter((m) => m.data.location.zone === "front-end").slice(0, 12).map((m) => {
+    const c = structuredClone(m) as unknown as { data: Record<string, unknown> & { metrics: Record<string, unknown> } };
+    delete c.data.metrics.avgWaitSeconds;
+    delete c.data.confidence;
+    return c;
+  });
+  return [{ name: "store-layout.json", text: JSON.stringify(layout) }, { name: "zone-metrics.jsonl", text: jsonl(metrics) }];
+}
 
 test("a value is read as JSON, a JSON array or JSON Lines, and a bad line is reported by its number", () => {
   assert.deepEqual(parseValues("a", '{"x": 1}').values, [{ x: 1 }]);
@@ -30,48 +60,49 @@ test("a value is read as JSON, a JSON array or JSON Lines, and a bad line is rep
   assert.deepEqual(parseValues("a", "  \n ").values, []);
 });
 
-test("the lab's day folder loads as it is, checked against its manifest", async () => {
-  const data = await readTexts(labFolder());
+test("a day folder loads as it is, checked against its manifest", async () => {
+  const data = await readTexts(dayFolder());
   assert.deepEqual(data.problems, []);
-  assert.equal(data.records.length, 5);
-  assert.equal(data.files?.store, "lab-example");
-  assert.equal(data.files?.date, "2026-11-17");
+  assert.equal(data.files?.store, golden.store);
+  assert.equal(data.files?.date, golden.date);
   assert.equal(data.files?.origin, "imported");
-  assert.equal(data.files?.records.zoneMetrics.length, 4);
-  assert.ok(data.notes.some((n) => /no item master/.test(n)), "no item master is a note, not a problem");
-  // The lab's StoreLayout leaves out fixtures, shelves and facings, which the schema allows: they read as empty.
-  const layout = data.files!.records.storeLayout.data;
-  assert.deepEqual([layout.fixtures, layout.shelves, layout.facings], [[], [], []]);
-  assert.ok(layout.zones.length > 0);
+  assert.equal(data.files?.itemMaster.items.length, golden.itemMaster.items.length);
 });
 
 test("a day folder that changed after its manifest was written says so", async () => {
-  const folder = labFolder();
+  const folder = dayFolder();
   const zm = folder.find((f) => f.name.endsWith("zone-metrics.jsonl"))!;
   zm.text = zm.text.replace(/"queueLength":\s*\d+/, '"queueLength": 99');
   const changed = await readTexts(folder);
   assert.ok(changed.problems.some((p) => /zone-metrics\.jsonl doesn't match the SHA-256/.test(p)), changed.problems.join("\n"));
-  const missing = await readTexts(labFolder().filter((f) => !f.name.endsWith("zone-metrics.jsonl")));
-  assert.ok(missing.problems.some((p) => /lists zone-metrics\.jsonl with 4 records, but it wasn't loaded/.test(p)));
+  const missing = await readTexts(dayFolder().filter((f) => !f.name.endsWith("zone-metrics.jsonl")));
+  assert.ok(missing.problems.some((p) => /lists zone-metrics\.jsonl with \d+ records, but it wasn't loaded/.test(p)));
 });
 
-test("the agents read the lab's records and say only what they give", async () => {
-  const data = await readTexts(labFolder());
+test("a StoreLayout with only what the schema requires loads, its optional lists read as empty", async () => {
+  const data = await readTexts(bareDay());
+  assert.deepEqual(data.problems, []);
+  const layout = data.files!.records.storeLayout.data;
+  assert.deepEqual([layout.fixtures, layout.shelves, layout.facings, layout.cameras], [[], [], [], []]);
+  assert.ok(layout.zones.length > 0);
+  assert.ok(data.notes.some((n) => /no item master/.test(n)), "no item master is a note, not a problem");
+  assert.ok(indexDay(data.files!));
+});
+
+test("the agents say only what records give when a metric is left out", async () => {
+  const data = await readTexts(bareDay());
   const day = indexDay(data.files!);
   const last = Math.max(...data.records.filter((r) => r.type !== "oiss.StoreLayout").map((r) => secondsOf(day, r.time)));
   const front = runTool(day, last, "front_end", "front_end_status", {}) as { answer: string };
   assert.doesNotMatch(front.answer, /undefined| of 0 /, front.answer);
-  assert.match(front.answer, /lanes open/);
-  const traffic = runTool(day, last, "front_end", "zone_traffic", {}) as { error?: string };
-  assert.equal(traffic.error, undefined);
+  assert.match(front.answer, /can't be checked/);
   // No other stores were loaded, and none are simulated for imported records.
   const compare = runTool(day, last, "store_insights", "compare_stores", {}, { peers: [] }) as { error?: string };
   assert.match(compare.error!, /aren't available/);
 });
 
 test("records without a StoreLayout are listed, with a note that the agents need one", async () => {
-  const lab = labFolder().find((f) => f.name.endsWith("zone-metrics.jsonl"))!;
-  const data = await readTexts([{ name: "pasted", text: lab.text }]);
+  const data = await readTexts([{ name: "pasted", text: jsonl(golden.records.zoneMetrics.slice(0, 4)) }]);
   assert.equal(data.records.length, 4);
   assert.equal(data.files, undefined);
   assert.ok(data.notes.some((n) => /no StoreLayout record/.test(n)));

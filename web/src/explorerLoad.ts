@@ -2,14 +2,14 @@ import type { DayFiles } from "./load.ts";
 import type { AnyRecord, DayRecords, ItemMaster, OissRecord, StoreLayoutData } from "./oiss.ts";
 
 /**
- * Reading OISS records for the Explorer: a day folder the way oiss-metropolis-lab and the store simulator write it
- * (store-layout.json, one .jsonl file per record type, manifest.json and, from the simulator, item-master.json), or
+ * Reading OISS records for the Explorer: a day folder in the usual layout (store-layout.json, one .jsonl file per
+ * record type, and optionally manifest.json and an item-master.json such as the store simulator writes), or
  * records pasted or dropped on their own. Nothing leaves the browser. Records are sorted by their own `type`, not
  * by the file they came in, so any mix of files works, and a reader's rules apply: optional lists a StoreLayout
  * leaves out are read as empty, and a record type the Explorer doesn't index is still listed.
  */
 
-/** One file or one paste, by name: a path such as "lab-example/2026-11-17/zone-metrics.jsonl", or "pasted". */
+/** One file or one paste, by name: a path such as "demo-001/2026-11-17/zone-metrics.jsonl", or "pasted". */
 export interface LoadedText {
   name: string;
   text: string;

@@ -12,7 +12,7 @@ import type { AnyRecord } from "./oiss.ts";
 
 /**
  * The OISS Explorer: OISS records on their own, without the demo's simulation. Load the sample day, a day folder
- * such as oiss-metropolis-lab writes, or records pasted or dropped on their own; list them by type, find one,
+ * of OISS records from any producer, or records pasted or dropped on their own; list them by type, find one,
  * inspect it field by field or as JSON, and ask the store about them with the same agents the demo uses.
  */
 

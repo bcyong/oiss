@@ -1,5 +1,5 @@
 /**
- * Exports deliberately ambiguous second-look cases for oiss-metropolis-lab's local-cosmos/score.py. Each starts from a real
+ * Exports deliberately ambiguous second-look cases as cases.json and PNG frames, for scoring a vision model outside the site. Each starts from a real
  * availability disagreement on a simulated day (as eval/secondLook.ts picks them) and changes only the units on
  * the outlined facing, or on its neighbours, to sit on one of the frame's hard edges. Frames are drawn, and
  * the expected answer worked out, with the site's own frameRects and frameStatus.
