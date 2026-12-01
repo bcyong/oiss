@@ -32,7 +32,15 @@ export interface CrossCheck {
 
 /** Checks a second look's answer, given at store time t, against the facing's other records up to t. */
 export function crossCheck(day: IndexedDay, d: Disagreement, t: number, status: ShelfStatus): CrossCheck {
-  const v = day.facings[d.facing]!;
+  return crossCheckFacing(day, { facing: d.facing, since: d.t, lookedAgainAt: [d.robot.id, d.other.id] }, t, status);
+}
+
+/**
+ * The same check for any look at a facing: against its latest restocking task, and the latest shelf read
+ * from another source after `since`, leaving out the reads the look was taken to check.
+ */
+export function crossCheckFacing(day: IndexedDay, look: { facing: number; since: number; lookedAgainAt: string[] }, t: number, status: ShelfStatus): CrossCheck {
+  const v = day.facings[look.facing]!;
   const checks: CrossCheckItem[] = [];
 
   // The latest restocking task raised on the facing by t, as it stood at t.
@@ -48,13 +56,13 @@ export function crossCheck(day: IndexedDay, d: Disagreement, t: number, status: 
     else if (s === "open" || s === "assigned" || s === "in_progress") checks.push(item(s === "in_progress" ? "was in progress" : `was ${s}`, status !== "in_stock"));
   }
 
-  // The latest shelf read from another source since the robot's read that disagreed.
+  // The latest shelf read from another source since the read the look checks.
   for (let i = v.statusObs.length - 1; i >= 0; i--) {
     const at = v.statusTimes[i]!;
     if (at > t) continue;
-    if (at <= d.t) break;
+    if (at <= look.since) break;
     const r = v.statusObs[i]!;
-    if (r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX) || !r.data.status || r.id === d.robot.id || r.id === d.other.id) continue;
+    if (r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX) || !r.data.status || look.lookedAgainAt.includes(r.id)) continue;
     checks.push({ record: r.id, type: "oiss.ShelfObservation", at: r.time, says: `read ${STATUS_LABEL[r.data.status].toLowerCase()}`, from: observer(r), agrees: r.data.status === status });
     break;
   }

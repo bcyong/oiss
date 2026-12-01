@@ -8,7 +8,7 @@
 /** The demo's five agents, and the Explorer's records agent, which the router never offers. */
 export type AgentId = "availability" | "price_and_label" | "front_end" | "loss_prevention" | "store_insights" | "records";
 
-export type ToolName = "store_summary" | "shelf_gaps" | "find_item" | "store_tasks" | "shelf_tag_issues" | "front_end_status" | "zone_traffic" | "checkout_incidents" | "get_record" | "vendor_disagreements" | "compare_stores" | "stock_forecast" | "propose_task" | "records_overview" | "find_records" | "latest_state" | "metric_series" | "layout_lookup" | "task_history";
+export type ToolName = "store_summary" | "shelf_gaps" | "find_item" | "store_tasks" | "shelf_tag_issues" | "front_end_status" | "zone_traffic" | "checkout_incidents" | "get_record" | "vendor_disagreements" | "compare_stores" | "stock_forecast" | "propose_task" | "records_overview" | "find_records" | "latest_state" | "metric_series" | "layout_lookup" | "task_history" | "look_at_shelf" | "look_at_evidence";
 
 export interface ToolSpec {
   name: ToolName;
@@ -137,6 +137,19 @@ export const TOOLS: Record<ToolName, ToolSpec> = {
       additionalProperties: false,
     },
   },
+  look_at_shelf: {
+    name: "look_at_shelf",
+    description:
+      "Look at the shelf again before sending someone: takes a fresh frame of each facing from its shelf camera and has an NVIDIA vision model say whether the facing is out of stock, low or in stock. Each look comes back as a new ShelfObservation from the store's second look, with its record id, the frame's Evidence id, what the model saw, whether it agrees with the facing's last shelf read, and how it fits the facing's restocking task and later reads. With no facings given, it looks at the three out-of-stock facings shelf_gaps ranks first. At most three looks per question; each can take up to a minute.",
+    parameters: {
+      type: "object",
+      properties: {
+        facings: { type: "array", items: { type: "string" }, maxItems: 3, description: "Facing ids, copied from a tool result. Default: the top three out-of-stock facings." },
+        status: { type: "string", enum: ["out_of_stock", "low_stock", "both"], description: "With no facings given, which shelf_gaps rows to look at. Default out_of_stock." },
+      },
+      additionalProperties: false,
+    },
+  },
   get_record: {
     name: "get_record",
     description: "One OISS record by id, as it arrived, for details the other tools leave out. Restricted records (shopper paths, evidence) show only their envelope.",
@@ -192,6 +205,11 @@ export const TOOLS: Record<ToolName, ToolSpec> = {
     description: "The StoreLayout: zones (id, name, kind), fixtures (id, kind, zone) and facings (id, shelf, fixture, zone, GTIN, item name when an item master is loaded), filtered by zone, kind or a text query on ids, GTINs and item names.",
     parameters: { type: "object", properties: { zone: { type: "string" }, kind: { type: "string" }, query: { type: "string" }, limit }, additionalProperties: false },
   },
+  look_at_evidence: {
+    name: "look_at_evidence",
+    description: "Check shelf records against their own images: an NVIDIA vision model reads the still image an Evidence record points to and says whether the facing in it is out of stock, low or in stock. Give the id of an Evidence record, or of a ShelfObservation that cites one; with no id, it checks the latest out-of-stock and low-stock ShelfObservations that cite an image, newest first. Each look comes back as a new ShelfObservation that cites the image, with whether it agrees with the record that cited it. Only still images of a shelf facing are read, never clips or images of people, and only an image loaded with the records or drawn by the demo. At most three looks per question.",
+    parameters: { type: "object", properties: { id: { type: "string", description: "An Evidence or ShelfObservation id." } }, additionalProperties: false },
+  },
   task_history: {
     name: "task_history",
     description: "Every record of one task, oldest first: how its state changed, who it was assigned to and how it ended. Give its subject, or the id of any of its records.",
@@ -217,17 +235,30 @@ const RECORDS_PROPOSE: ToolSpec = {
   },
 };
 
+/** A question that asks to check the shelf itself, which starts with a look. */
+export const LOOK_AGAIN = /\b(really|actually|truly|double[- ]?check|verify|confirm|look again|take a look|back(?:s|ed)? (?:(?:it|them|this|that) )?up|images? (?:show|say|agree)|pictures? (?:show|say|agree))\b/i;
+
+/** How an agent tells of a look: one more read, not proof. */
+const LOOK_RULE =
+  "A look is one more read from a vision model, not proof: say what it saw, when, with which model, whether it agrees with the shelf read it checked, and cite its record id. When it disagrees, say so plainly and that a person should check before acting. Don't look at a facing you won't talk about, and when a look failed, say it couldn't be taken and answer from the records.";
+
 export const AGENTS: Record<AgentId, AgentSpec> = {
   availability: {
     id: "availability",
     name: "Availability agent",
-    handles: "Out-of-stocks, low stock, empty shelves, which shelves will run out next (the stock forecast), replenishment priorities, go-backs and misplaced items, phantom inventory, store tasks and whether shelf work got done.",
+    handles: "Out-of-stocks, low stock, empty shelves, which shelves will run out next (the stock forecast), replenishment priorities, go-backs and misplaced items, phantom inventory, store tasks and whether shelf work got done, and whether an empty shelf is really empty (a fresh look at the shelf).",
     role: "You prioritize replenishment by likely lost sales, get ahead of shelves likely to run out before the robot's next pass, and follow store tasks until a later shelf observation shows the fix.",
-    tools: ["store_summary", "shelf_gaps", "stock_forecast", "find_item", "store_tasks", "zone_traffic", "get_record", "propose_task"],
+    tools: ["store_summary", "shelf_gaps", "stock_forecast", "find_item", "store_tasks", "zone_traffic", "look_at_shelf", "get_record", "propose_task"],
     start: [{ name: "store_summary", args: {} }, { name: "shelf_gaps", args: { status: "out_of_stock", limit: 10 } }],
-    startWhen: [{ pattern: /\b(run(ning)? out|forecast\w*|predict\w*|likely|next pass|next hour|before (they|it) (empty|runs?)|get ahead|soon)\b/i, start: [{ name: "store_summary", args: {} }, { name: "stock_forecast", args: { limit: 10 } }] }],
-    rules:
+    startWhen: [
+      { pattern: LOOK_AGAIN, start: [{ name: "shelf_gaps", args: { status: "out_of_stock", limit: 10 } }, { name: "look_at_shelf", args: {} }] },
+      { pattern: /\b(run(ning)? out|forecast\w*|predict\w*|likely|next pass|next hour|before (they|it) (empty|runs?)|get ahead|soon)\b/i, start: [{ name: "store_summary", args: {} }, { name: "stock_forecast", args: { limit: 10 } }] },
+    ],
+    rules: [
       "stock_forecast's chances are a forecast, not a shelf read: say a facing is likely to run out, never that it is out of stock, give the chance as the tool gives it, and cite the facing's latest shelf read record. When the forecast says there isn't enough history yet, say so and answer from the shelf reads.",
+      LOOK_RULE,
+      "When a look's crossCheck conflicts, name the record that doesn't fit and cite its id.",
+    ].join(" "),
   },
   price_and_label: {
     id: "price_and_label",
@@ -269,8 +300,9 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     name: "Records agent",
     handles: "",
     role: "You answer questions about a store from its OISS records alone, for someone learning what the records say.",
-    tools: ["records_overview", "find_records", "get_record", "latest_state", "metric_series", "layout_lookup", "task_history", "propose_task"],
+    tools: ["records_overview", "find_records", "get_record", "latest_state", "metric_series", "layout_lookup", "task_history", "look_at_evidence", "propose_task"],
     start: [{ name: "records_overview", args: {} }],
+    startWhen: [{ pattern: LOOK_AGAIN, start: [{ name: "records_overview", args: {} }, { name: "look_at_evidence", args: {} }] }],
   },
 };
 
@@ -302,6 +334,7 @@ export function recordsPrompt(store: string, now: string): string {
     "Assume nothing the records don't give: no opening hours, staffing, thresholds or rules, teams, vendors, departments or other stores. When a record type, metric or field you would need isn't in the records, say the records don't give it and what would answer the question; never read something missing as zero, none or fine.",
     "Your tools work out counts, latest states and statistics; use them as given and never work out a figure yourself. A tool's rows are only some of the matches: say something about all of them only from the tool's totals.",
     "Shopper paths and evidence are restricted: never describe a shopper, and never suggest acting toward one.",
+    `look_at_evidence has a vision model read a shelf image again. ${LOOK_RULE}`,
     "When a record shows work is needed that no open task covers, you may propose a task with propose_task, at most three, giving the record that shows why. The page shows each proposal with an Approve button and any the rules turned down, so don't list them again. Never say you raised a task.",
     "If your tools can't answer, say so plainly.",
   ].join("\n");
@@ -315,6 +348,7 @@ export function recordsQuestions(types: Set<string>): string[] {
   if (types.has("oiss.Task")) q.push("Which tasks are still open?");
   if (types.has("oiss.Incident")) q.push("Which incidents haven't been reviewed yet?");
   if (types.has("oiss.Evidence")) q.push("What evidence backs the latest records?");
+  if (types.has("oiss.Evidence") && types.has("oiss.ShelfObservation")) q.push("Do the shelf images back up the latest out-of-stocks?");
   if (types.has("oiss.ShopperPath")) q.push("Where were shopper paths recorded?");
   return q;
 }
@@ -363,6 +397,7 @@ export function parseRoute(reply: string, question: string): AgentId {
 export const SAMPLE_QUESTIONS = [
   "What should the grocery team replenish first right now?",
   "Which shelves are likely to run out before the robot's next pass?",
+  "Are the empty shelves really empty?",
   "Are any shelf tags showing the wrong price?",
   "Do we need another lane open at the front end?",
   "Which checkout exceptions need review?",

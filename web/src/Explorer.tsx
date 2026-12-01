@@ -1,6 +1,8 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
 import { recordsQuestions } from "./assistant/agents.ts";
+import type { Looker } from "./assistant/look.ts";
+import { SECOND_LOOK_LIMITS } from "./assistant/secondLookShared.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import type { Approval } from "./approve.ts";
 import { clock, indexDay, secondsOf, type IndexedDay } from "./day.ts";
@@ -10,6 +12,8 @@ import { fromDayFiles, readTexts, type ExplorerData, type LoadedText, type Unrea
 import { Inspector } from "./Inspector.tsx";
 import { loadGoldenDay } from "./load.ts";
 import type { AnyRecord } from "./oiss.ts";
+import { lookAt } from "./secondLook.ts";
+import { shelfPicture } from "./shelfPicture.ts";
 import type { Problem } from "./recordCheck.ts";
 import { checkRecord } from "./schemas.ts";
 
@@ -77,6 +81,24 @@ function mediaMatcher(urls: Map<string, string>): (uri: string) => string | unde
     const hit = names.find((n) => n.endsWith(path) || path.endsWith(n)) ?? names.find((n) => n.split("/").pop() === path.split("/").pop());
     return hit ? urls.get(hit) : undefined;
   };
+}
+
+/** A loaded image as a JPEG data URL small enough for the vision model: at most 1280 pixels on its long side. */
+async function asJpeg(url: string): Promise<string> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  for (const quality of [0.85, 0.7, 0.5]) {
+    const data = canvas.toDataURL("image/jpeg", quality);
+    // A data URL's base64 is about 4/3 of the bytes it holds.
+    if ((data.length * 3) / 4 < SECOND_LOOK_LIMITS.maxImageBytes * 0.9) return data;
+  }
+  throw new Error("The image is too large to send to the vision model.");
 }
 
 /** The latest record's time, rounded up to the minute: when a loaded day's agent looks by default. */
@@ -277,6 +299,48 @@ export function Explorer() {
   };
 
   // An approved proposal adds the Task record a store's task system would raise, and opens it.
+  // A look the records agent asks for reads the image an Evidence record points to: the frame the sample day's
+  // simulator draws, or the file loaded with the records. Its verdict is added to the records, citing that image.
+  const lookSeq = useRef(0);
+  const looker: Looker = async (targets, at) => {
+    if (!day || !data?.files) return targets.map((target) => ({ target, ok: false as const, error: "There is no store loaded." }));
+    const base = Math.max(lookSeq.current, data.records.filter((r) => /-look-\d{3}$/.test(r.id) && r.type === "oiss.ShelfObservation").length);
+    lookSeq.current = base + targets.length;
+    const outcomes = await Promise.all(
+      targets.map(async (target, i) => {
+        const ev = target.evidence ? day.evidence.get(target.evidence) : undefined;
+        if (!ev) return { target, ok: false as const, error: "That Evidence record isn't in the records." };
+        try {
+          let picture: { image: string; closeUp?: string };
+          if (day.files.origin !== "imported") {
+            const drawn = await shelfPicture(day.files, target.facing, secondsOf(day, ev.data.window.end));
+            if (!drawn) return { target, ok: false as const, error: "Couldn't draw the frame this Evidence record points to." };
+            picture = { image: drawn.url, closeUp: drawn.closeUp };
+          } else {
+            const media = mediaFor(ev.data.uri);
+            if (!media) return { target, ok: false as const, error: `The image ${ev.data.uri} wasn't loaded with the records, so there is nothing to look at.` };
+            picture = { image: await asJpeg(media) };
+          }
+          return await lookAt(day, target, at, base + i + 1, picture);
+        } catch (err) {
+          return { target, ok: false as const, error: err instanceof Error ? err.message : String(err) };
+        }
+      }),
+    );
+    const made = outcomes.flatMap((o) => (o.ok ? [o.observation] : []));
+    if (made.length) {
+      const files = { ...data.files, records: { ...data.files.records, shelfObservations: [...data.files.records.shelfObservations, ...made] } };
+      const issues = new Map(data.issues);
+      for (const r of made) {
+        const found = checkRecord(r);
+        if (found.length) issues.set(r.id, found);
+      }
+      setData({ ...data, files, records: [...data.records, ...made], issues });
+      setDay(indexDay(files));
+    }
+    return outcomes;
+  };
+
   const approve = async (p: Proposal): Promise<Approval> => {
     if (!day || !data?.files) return { state: "rejected", reason: "There is no store loaded.", at: t };
     const { record, result } = approveInExplorer(day, t, p);
@@ -554,6 +618,7 @@ export function Explorer() {
                     loadPeers={noPeers}
                     agent="records"
                     questions={recordsQuestions(new Set(counts.map(([type]) => type)))}
+                    looker={looker}
                   />
                 </div>
               ) : (

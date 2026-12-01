@@ -16,7 +16,7 @@
  * the job summary still show every first-try miss. A question whose model call runs past the server's time limit fails
  * outright, since a visitor would see that as an error; the log times every step, so a slow model shows before
  * it times out. A 429 (too many requests) from NVIDIA or a deployed site isn't held against a question: the
- * step waits with backoff (15 s, doubling to 2 minutes, up to 8 times) and is asked again (see backoff.ts). About 30 model calls, and a safety check on each question and answer. Prints a table, adds it to the GitHub job summary when there is one, and exits
+ * step waits with backoff (15 s, doubling to 2 minutes, up to 8 times) and is asked again (see backoff.ts). About 30 model calls, and a safety check on each question and answer, plus three looks at a shelf by the vision model at each time for the question that asks whether the empty shelves are really empty. Prints a table, adds it to the GitHub job summary when there is one, and exits
  * non-zero when an answer fails a check. Without a key it says so and exits zero, so a fork's pull
  * request isn't marked failed.
  */
@@ -32,6 +32,12 @@ import { clock, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { retryWhenLimited, waitNote } from "./backoff.ts";
 import { checkAnswer, type Finding } from "./checks.ts";
+import type { Looker } from "../src/assistant/look.ts";
+import { handleSecondLook } from "../src/assistant/secondLookProxy.ts";
+import type { SecondLookInput, SecondLookReply } from "../src/assistant/secondLookShared.ts";
+import { lookAt } from "../src/secondLook.ts";
+import { closeUpRects, frameRects, frameTruth } from "../src/shelfFrame.ts";
+import { framePng, pngDataUrl } from "./png.ts";
 
 // The times of day to ask at, as hours: all of them unless EVAL_AT names some.
 const HOURS = [9, 13, 18];
@@ -105,6 +111,31 @@ const forecaster: Forecaster = async (input) => {
   }
 };
 
+// A look the Availability agent asks for: the frame the page would draw, from the simulator's own shelf, read by the
+// site's vision model in process, or through a deployed site. Like the page, its records go into the day.
+const lookUrl = url?.replace(/\/api\/assistant\/?$/, "/api/second-look");
+const cosmosAccess = process.env.COSMOS_ACCESS_CLIENT_ID && process.env.COSMOS_ACCESS_CLIENT_SECRET ? { id: process.env.COSMOS_ACCESS_CLIENT_ID, secret: process.env.COSMOS_ACCESS_CLIENT_SECRET } : undefined;
+const askVision = async (input: SecondLookInput): Promise<SecondLookReply> => {
+  const send = () =>
+    lookUrl
+      ? fetch(lookUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) })
+      : handleSecondLook(new Request("https://eval.invalid/api/second-look", { method: "POST", headers: { "content-type": "application/json", "x-nf-client-connection-ip": `eval-look-${n}` }, body: JSON.stringify(input) }), { key, model: process.env.NVIDIA_VISION_MODEL, cosmosUrl: process.env.COSMOS_URL, cosmosKey: process.env.COSMOS_API_KEY, cosmosAccess });
+  const res = await retryWhenLimited(send, { limited: (r) => r.status === 429, onWait: (ms, wait) => console.log(waitNote("The vision model", ms, wait)) });
+  const body = (await res.json().catch(() => null)) as (SecondLookReply & { error?: string }) | null;
+  if (!res.ok || !body || typeof body.status !== "string") throw new Error(body?.error ?? `The second look answered ${res.status}.`);
+  return body;
+};
+let lookSeq = 0;
+const looker: Looker = (targets, at) =>
+  Promise.all(
+    targets.map((target) => {
+      const truth = frameTruth(sim.ground, target.facing, at);
+      if (!truth) return { target, ok: false as const, error: "Couldn't draw a frame of that facing." };
+      const close = closeUpRects(truth);
+      return lookAt(day, target, at, ++lookSeq, { image: pngDataUrl(framePng(frameRects(truth))), closeUp: pngDataUrl(framePng(close.rects, close.w, close.h)) }, askVision);
+    }),
+  );
+
 const rows: Row[] = [];
 let n = 0;
 for (const t of TIMES) {
@@ -151,7 +182,7 @@ for (const t of TIMES) {
       });
     const attempt = async (): Promise<Row> => {
       try {
-        const a = await ask(day, t, question, timed, undefined, loadPeers, forecaster);
+        const a = await ask(day, t, question, timed, undefined, loadPeers, forecaster, undefined, { looker });
         const verdict = (c?: { verdict: string; model?: string }) => (c ? `${c.verdict}${c.model ? ` (${c.model})` : ""}` : "off");
         return { time: clock(t), question, agent: a.agent, findings: checkAnswer(a, toolText, question), text: a.text, safety: `question ${verdict(a.safety.question)}, answer ${verdict(a.safety.answer)}`, proposals: a.proposals.length, turnedDown: a.turnedDown.length };
       } catch (err) {

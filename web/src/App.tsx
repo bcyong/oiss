@@ -16,7 +16,8 @@ import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
 import { approveTask, type Approval } from "./approve.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import { visionModelName } from "./assistant/secondLookShared.ts";
-import { takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
+import { lookAtShelf, takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
+import type { Looker } from "./assistant/look.ts";
 import { crossCheckOf, crossCheckText } from "./crossCheck.ts";
 
 const SPEEDS = [
@@ -152,6 +153,7 @@ export function App({ start }: { start?: AppStart } = {}) {
   const [off, setOff] = useState<Set<string>>(() => new Set(start?.off ?? []));
   /** Second looks the visitor asked for: records from a third source, added to the day they were taken on. */
   const [looks, setLooks] = useState<SecondLook[]>([]);
+  const lookSeq = useRef(new Map<string, number>());
   const [looking, setLooking] = useState<{ key: string; error?: string } | null>(null);
   const day = useMemo(() => {
     if (!base) return base;
@@ -418,7 +420,9 @@ export function App({ start }: { start?: AppStart } = {}) {
     if (looking && !looking.error) return;
     setLooking({ key });
     try {
-      const seq = looks.filter((l) => l.day === secondLookDay(day.files)).length + 1;
+      const key = secondLookDay(day.files);
+      const seq = Math.max(lookSeq.current.get(key) ?? 0, looks.filter((l) => l.day === key).length) + 1;
+      lookSeq.current.set(key, seq);
       const look = await takeSecondLook(day, d, t, seq);
       setLooks((ls) => [...ls, look]);
       setPinned(look.observation.id);
@@ -426,6 +430,17 @@ export function App({ start }: { start?: AppStart } = {}) {
     } catch (err) {
       setLooking({ key, error: err instanceof Error ? err.message : String(err) });
     }
+  };
+  /** The looks an agent asks for: a fresh frame of each facing, read by the vision model, added to the day like a second look. */
+  const looker: Looker = async (targets, at) => {
+    const key = secondLookDay(day.files);
+    // Numbered after every look on this day so far, the agent's own still in flight included.
+    const base = Math.max(lookSeq.current.get(key) ?? 0, looks.filter((l) => l.day === key).length);
+    lookSeq.current.set(key, base + targets.length);
+    const outcomes = await Promise.all(targets.map((target, i) => lookAtShelf(day, target, at, base + i + 1)));
+    const made = outcomes.flatMap((o) => (o.ok ? [{ day: key, observation: o.observation, ...(o.evidence ? { evidence: o.evidence } : {}) }] : []));
+    if (made.length) setLooks((ls) => [...ls, ...made]);
+    return outcomes;
   };
   const nowT = Math.min(Math.max(nowClock ?? t, day.open), day.close);
   const seek = (x: number) => {
@@ -1120,7 +1135,7 @@ export function App({ start }: { start?: AppStart } = {}) {
                     {!pinnedRecord && following && <Inspector key={following.id} day={day} record={following} onInspect={inspect} following t={t} />}
                   </>
                 )}
-                {panel === "assistant" && <AssistantPanel day={day} t={t} onInspect={inspect} entries={chat} setEntries={setChat} onApprove={approve} />}
+                {panel === "assistant" && <AssistantPanel day={day} t={t} onInspect={inspect} entries={chat} setEntries={setChat} onApprove={approve} looker={looker} />}
                 {panel === "story" && (
                   <>
                 <p className="note top">{storyNote(storyBeatsSoFar.length, live)}</p>

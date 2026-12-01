@@ -2,7 +2,9 @@ import { clock, type IndexedDay } from "../day.ts";
 import { AGENTS, LIMITS, parseRoute, startTools, TOOLS, type AgentId } from "./agents.ts";
 import { readStep, StepError, type ChatMessage, type SafetyCheck, type StepReply, type StepRequest, type ToolCall } from "./proxy.ts";
 import { runForecast, type Forecaster } from "./forecast.ts";
-import { idsIn, runTool, type PeerStore, type Proposal, type ToolArgs, type ToolContext } from "./tools.ts";
+import { MAX_LOOKS, type Looker } from "./look.ts";
+import { evidenceLookTargets } from "./recordTools.ts";
+import { idsIn, runTool, shelfLookTargets, type PeerStore, type Proposal, type ToolArgs, type ToolContext } from "./tools.ts";
 
 /**
  * One question to the Store Operations Assistant, run in the page: the router picks an agent, the page
@@ -31,8 +33,10 @@ export interface Answer {
   /** Record ids the answer cites that the tools returned, and any it cites that they didn't. */
   cited: string[];
   unverified: string[];
-  /** The models that routed the question and wrote the answer, and the one that forecast stock if a tool used it. */
-  models: { router?: string; agent?: string; forecast?: string };
+  /** The models that routed the question and wrote the answer, and those that forecast stock or looked at a shelf if a tool used them. */
+  models: { router?: string; agent?: string; forecast?: string; vision?: string[] };
+  /** Record ids the looks added: each verdict, and each fresh frame. */
+  looked?: string[];
   /** What the content safety model found in the question and the answer. */
   safety: { question?: SafetyCheck; answer?: SafetyCheck };
   /** Tasks the agent proposed, each waiting for the store manager's approval on the page. */
@@ -181,14 +185,14 @@ export function dropProposalTalk(text: string): string {
 /** Record ids cited in square brackets, such as [so-20261117-000123] or [so-…, task-…-v2]. */
 export function citations(text: string): string[] {
   const out = new Set<string>();
-  for (const m of text.matchAll(/\[([^\]\n]{3,200})\]/g)) for (const part of m[1]!.split(/[,;\s]+/)) if (/^[a-z]{2,4}(-[a-z]{2,4})?-\d{8}-\d{6}(-v\d+)?$/.test(part)) out.add(part);
+  for (const m of text.matchAll(/\[([^\]\n]{3,200})\]/g)) for (const part of m[1]!.split(/[,;\s]+/)) if (/^[a-z]{2,4}(-[a-z]{2,4})?-\d{8}-(\d{6}|look-\d{3})(-v\d+)?$/.test(part)) out.add(part);
   return [...out];
 }
 
 /** Gets the other stores of the district, simulating them first if they aren't ready. */
 export type LoadPeers = () => Promise<PeerStore[]>;
 
-export async function ask(day: IndexedDay, t: number, question: string, step: Step, onProgress?: (note: string) => void, loadPeers?: LoadPeers, forecaster?: Forecaster, onDraft?: (text: string) => void, options: { agent?: AgentId } = {}): Promise<Answer> {
+export async function ask(day: IndexedDay, t: number, question: string, step: Step, onProgress?: (note: string) => void, loadPeers?: LoadPeers, forecaster?: Forecaster, onDraft?: (text: string) => void, options: { agent?: AgentId; /** Takes the looks look_at_shelf and look_at_evidence ask for, and adds their records to the day. */ looker?: Looker } = {}): Promise<Answer> {
   const q = question.trim().slice(0, LIMITS.maxQuestionChars);
   let calls = 0;
   // Set below: by the page's choice, by the router, or by keywords.
@@ -227,7 +231,21 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
   const proposals: Proposal[] = [];
   const turnedDown: string[] = [];
   const ctx: ToolContext = {};
+  let looksTaken = 0;
+  const looked: string[] = [];
   const run = async (name: string, args: ToolArgs) => {
+    if ((name === "look_at_shelf" && agent !== "records") || (name === "look_at_evidence" && agent === "records")) {
+      const { targets, refused } = name === "look_at_shelf" ? shelfLookTargets(day, t, args) : evidenceLookTargets(day, t, args);
+      const now = targets.slice(0, Math.max(0, MAX_LOOKS - looksTaken));
+      looksTaken += now.length;
+      if (now.length) onProgress?.(`Looking at ${now.length === 1 ? "the shelf" : `${now.length} shelves`} again`);
+      const outcomes = !now.length ? [] : options.looker ? await options.looker(now, t).catch((err) => now.map((target) => ({ target, ok: false as const, error: err instanceof Error ? err.message : String(err) }))) : now.map((target) => ({ target, ok: false as const, error: "Looking at a shelf isn't connected on this page." }));
+      for (const o of outcomes) if (o.ok) {
+        models.vision = [...new Set([...(models.vision ?? []), o.reply.model])];
+        looked.push(o.observation.id, ...(o.evidence ? [o.evidence.id] : []));
+      }
+      ctx.looks = { outcomes, skipped: targets.slice(now.length), refused };
+    }
     if (name === "compare_stores" && !ctx.peers && loadPeers) {
       onProgress?.("Gathering the other stores' records");
       ctx.peers = await loadPeers().catch(() => undefined);
@@ -313,5 +331,5 @@ export async function ask(day: IndexedDay, t: number, question: string, step: St
   text = dropProposalTalk(text) || dropProposalTalk(lastWords);
   if (!text) text = "I couldn't put an answer together from the records. Try asking a narrower question.";
   const cited = citations(text);
-  return { question: q, t, agent, routedBy, text, tools, cited: cited.filter((id) => seen.has(id)), unverified: cited.filter((id) => !seen.has(id)), models, safety, proposals, turnedDown };
+  return { question: q, t, agent, routedBy, text, tools, cited: cited.filter((id) => seen.has(id)), unverified: cited.filter((id) => !seen.has(id)), models, safety, proposals, turnedDown, ...(looked.length ? { looked } : {}) };
 }

@@ -3,6 +3,8 @@ import { clock, secondsOf, type IndexedDay } from "./day.ts";
 import { AGENTS, SAMPLE_QUESTIONS, type AgentId } from "./assistant/agents.ts";
 import { ask, AssistantError, httpStep, modelName, type Answer, type LoadPeers, type Step } from "./assistant/run.ts";
 import { httpForecast, type Forecaster } from "./assistant/forecast.ts";
+import type { Looker } from "./assistant/look.ts";
+import { visionModelName } from "./assistant/secondLookShared.ts";
 import { loadDistrict } from "./district.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import type { Approval } from "./approve.ts";
@@ -135,6 +137,7 @@ function modelsLine(a: Answer): string {
   else if (agent) parts.push(`answered by ${agent}`);
   const forecast = modelName(a.models.forecast);
   if (forecast) parts.push(`stock forecast by ${forecast}`);
+  if (a.models.vision?.length) parts.push(`shelf looked at by ${a.models.vision.map(visionModelName).join(" and ")}`);
   const checks = [a.safety.question, a.safety.answer].filter((c) => c && c.verdict !== "unchecked");
   const safetyModel = modelName(checks[0]?.model);
   if (checks.length && safetyModel) parts.push(`${a.safety.answer?.verdict === "unsafe" ? "answer withheld" : "screened"} by ${safetyModel}`);
@@ -142,7 +145,7 @@ function modelsLine(a: Answer): string {
   return parts.join(" · ");
 }
 
-export function AssistantPanel({ day, t, onInspect, entries, setEntries, onApprove, step = httpStep(), loadPeers, forecaster = httpForecast(), agent, questions = SAMPLE_QUESTIONS }: { day: IndexedDay; t: number; onInspect: (id: string) => void; entries: ChatEntry[]; setEntries: (f: (e: ChatEntry[]) => ChatEntry[]) => void; onApprove?: (p: Proposal) => Promise<Approval>; step?: Step; loadPeers?: LoadPeers; forecaster?: Forecaster; /** Ask this agent directly instead of routing, as the Explorer does with its records agent. */ agent?: AgentId; /** The questions to suggest. */ questions?: string[] }) {
+export function AssistantPanel({ day, t, onInspect, entries, setEntries, onApprove, step = httpStep(), loadPeers, forecaster = httpForecast(), agent, questions = SAMPLE_QUESTIONS, looker }: { day: IndexedDay; t: number; onInspect: (id: string) => void; entries: ChatEntry[]; setEntries: (f: (e: ChatEntry[]) => ChatEntry[]) => void; onApprove?: (p: Proposal) => Promise<Approval>; step?: Step; loadPeers?: LoadPeers; forecaster?: Forecaster; /** Ask this agent directly instead of routing, as the Explorer does with its records agent. */ agent?: AgentId; /** The questions to suggest. */ questions?: string[]; /** Takes the looks an agent asks for and adds their records to the day; without one, an agent can't look. */ looker?: Looker }) {
   const [draft, setDraft] = useState("");
   const date = day.files.date;
   const peers: LoadPeers = loadPeers ?? (() => loadDistrict(date));
@@ -195,7 +198,7 @@ export function AssistantPanel({ day, t, onInspect, entries, setEntries, onAppro
           written = text;
           asking();
         },
-        { agent },
+        { agent, looker },
       );
       update({ id, question: q, t, state: "answered", answer });
     } catch (err) {
@@ -212,6 +215,7 @@ export function AssistantPanel({ day, t, onInspect, entries, setEntries, onAppro
           A small, fast NVIDIA Nemotron model hands each question to one agent, which reads the day's OISS records as they stood at the time shown and cites the records it used. A larger Nemotron writes the answer, and a content safety model screens the question and the answer.
         </p>
         <p>The store insights agent also compares this store with three other stores in its district, simulated on this page from the same floor plan.</p>
+        <p>Asked whether a shelf is really empty, an agent has an NVIDIA vision model look at a picture of it, at most three per question. Each look is added to the records as a shelf read from a third source, and the answer cites it.</p>
         <p>Agents can propose shelf tasks. The store's rules check each one, and nothing is raised until you approve it. The assistant never acts toward a shopper.</p>
         <p>Each question is answered on its own. Pause playback to ask about one moment.</p>
       </details>
