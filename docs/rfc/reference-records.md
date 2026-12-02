@@ -13,9 +13,9 @@ An agent answering a store's questions needs more than what happened. It needs t
 - **Store context**, such as opening hours, the teams tasks go to, how many checkout lanes the store has and rules like "open another lane when the wait reaches three minutes", is either inferred from other feeds (opening hours from when people-counting starts) or written into each consumer's code.
 - **Coverage**: nothing says which source covered which part of the store when. An agent that sees no out-of-stock reads from an aisle can't tell a full aisle from a robot that never ran.
 
-The OISS reference demo shows the cost. Its agents answer well for the simulated store because the store's conventions are written into its tools. Pointed at another producer's records, the same tools answered with the demo store's lane count and rules, or with nothing. An agent built to assume nothing the records don't give avoids that, but is then unable to answer many ordinary questions. The records below would let any agent answer them from data, for any store.
+The OISS reference demo shows the cost. Its agents answer well for the simulated store because the store's conventions are written into its tools. Pointed at another producer's records, the same tools answered with the demo store's lane count and rules, or with nothing. An agent built to assume nothing the records don't give avoids that, but is then unable to answer many ordinary questions. The records below let any agent answer them from data, for any store.
 
-## Proposed record types
+## The record types
 
 Each is a minor, additive change under [the versioning rules](../../spec/versioning.md): a new record type that readers of 0.2 skip. Each follows the envelope like every other record: CloudEvents attributes, `oissversion`, `oissstore`, a privacy class, `provenance`, and changes sent as new records with the same `subject`.
 
@@ -24,7 +24,7 @@ Each is a minor, additive change under [the versioning rules](../../spec/version
 | Record | About (`subject`) | What it says | Typical source | Privacy floor |
 | --- | --- | --- | --- | --- |
 | **Item** | a GTIN | What a product is: its name, brand, size, the retailer's department and category, GS1 Global Product Classification brick, case pack, and whether it is active | Item master, product information management, GS1 GDSN | operational |
-| **Price** | a GTIN | The price in effect at the store over a window: regular, promotion, clearance or member, its amount and unit price, and the promotion it belongs to | Price file, promotions system, POS | operational |
+| **Price** | the price's own id | The price in effect at the store over a window: regular, promotion, clearance or member, its amount and unit price, and the promotion it belongs to | Price file, promotions system, POS | operational |
 | **StoreProfile** | the store | How the store runs: opening hours by day with exceptions, the teams tasks go to and what each covers (departments, zones, task kinds), checkout capacity, and the store's operating rules as named thresholds | Store operations and workforce systems | operational |
 
 - **Item** keeps only what a store-facing consumer needs. It isn't a product information system: GS1 GDSN and a retailer's own systems stay the source, and an Item record can carry the GDSN identifiers it came from. Department and category are the retailer's own hierarchy, since that is how its teams are organized.
@@ -43,7 +43,7 @@ Each is a minor, additive change under [the versioning rules](../../spec/version
 - **SalesSummary** lets an agent weigh an out-of-stock by what it costs, and measure what a display or a promotion did. It is aggregate only: the transaction log stays in the POS, where standards such as OMG ARTS already describe it.
 - **Inventory** lets an agent tell a shelf that needs a replenishment task from one that needs a store order, which today it can learn only after a task is cancelled for "no backroom stock".
 
-## How agents would use them
+## How agents use them
 
 | Question | Today, from OISS 0.2 | With these records |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Each is a minor, additive change under [the versioning rules](../../spec/version
 
 ## Open questions
 
-How 0.3 settles them, for now: each store gets its own records, like every other record type (1); Item copies the fields a store-facing consumer needs and carries the GS1 classification brick, leaving GDSN as the source (2); rules are named thresholds with a metric, a comparator and a value (3); FeedStatus lists the zones and fixtures a feed covered over an interval, with an overall completeness (4); and all six came at once (5). Price's subject is the price's own id rather than the GTIN, since an item can have a regular and a promotion price in effect at the same time.
+How 0.3 settles them, for now: each store gets its own records, like every other record type (1); Item copies the fields a store-facing consumer needs and carries the GS1 classification brick, leaving GDSN as the source (2); rules are named thresholds with a metric, a comparator and a value (3); FeedStatus lists the zones and fixtures a feed covered over an interval, with an overall completeness (4); and all six came at once (5). One change from the proposal: Price's subject is the price's own id rather than the GTIN, since an item can have a regular and a promotion price in effect at the same time. Question 1 stays open in the [RFC](OISS-RFC.md#open-questions) for a later version.
 
 1. **Scope.** Item and Price are often set for a whole chain or price zone rather than one store. Should a record name a group of stores, or should each store get its own copy?
 2. **Item and GDSN.** Should Item copy the fields it needs, or point to GDSN data and carry only the retailer's own fields, such as department?

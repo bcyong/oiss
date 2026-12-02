@@ -12,9 +12,10 @@ Vendors keep their own systems either way. OISS changes how their data is descri
 
 | Item | Detail |
 | --- | --- |
-| Status | Draft for comment, version 0.1 |
+| Status | Draft for comment, version 0.1 of this RFC |
 | Comment period | Open until January 15, 2027 |
 | Decision | The OISS editors revise the proposal after the comment period, then hand it to a neutral steward (section 9) |
+| Specification | OISS 0.3, released December 1, 2026: fourteen record types. The [changelog](https://github.com/bcyong/oiss/blob/main/CHANGELOG.md) lists what each version changed |
 | Related | The OISS specification, which holds the technical detail |
 
 This draft is for retail and consumer goods (CPG) leaders, store-intelligence vendors, and standards bodies to test against the stores and systems they run. What they find missing shapes OISS before any organization adopts it as a standard.
@@ -89,7 +90,9 @@ Each vendor keeps its own system. A small adapter turns its feed into OISS recor
 
 Every record points to a place in a single store model: store, department or zone, fixture (an aisle, endcap, or case), shelf, and facing. These are the terms planogram and space-planning teams already use. Products are identified by GTIN and locations by GLN, the GS1 identifiers that retailers and suppliers already exchange.
 
-### Seven kinds of record
+### What happened in the store
+
+Seven kinds of record say what happened in a store:
 
 | Record | What it says | Typical source |
 | --- | --- | --- |
@@ -101,14 +104,24 @@ Every record points to a place in a single store model: store, department or zon
 | Evidence | The image, clip, or reading behind an observation or incident, with its retention rule | Any vision vendor |
 | Task | Work assigned to associates to fix an issue, and its outcome | Task management systems and AI agents |
 
-### Reference data agents need (proposed)
+### Comments on records
 
-The seven records say what happened in a store. An agent also needs to know what each product is and should cost, when the store is open, which team does what, what the store's own rules are, and whether a quiet feed means nothing happened or the feed was down. Without records for these, every consumer works them out on its own, and an agent built for one store's conventions misreads another's. OISS 0.3 would add them as new record types, an additive change:
+A second source, a vision model or a person often has something to say about a record that already exists: a second look at a shelf read, a reviewer's note on an incident. If that comment arrived as a new shelf read or incident, it would replace what the original source said. An Annotation records it as a comment instead. It names the records it is about, can say what it found and whether it agrees with them, and never changes what they say, so the original source stays the record of what it saw and any consumer can weigh the two. An Annotation is at least as private as the records it comments on.
 
-- **First, for any agent to work across stores:** Item (what a product is, by GTIN), Price (the price in effect, promotions included) and StoreProfile (opening hours, teams and what they cover, checkout capacity, and the store's operating rules as named thresholds).
-- **Next, to make agents more useful:** FeedStatus (what each source covered, and outages), SalesSummary (aggregate units and sales by item) and Inventory (on hand and on order).
+### Reference data agents need
 
-Transactions, baskets and anything about individual people stay out. The [reference data proposal](https://github.com/bcyong/oiss/blob/main/docs/rfc/reference-records.md) gives each record's purpose, fields and uses.
+The records above say what happened in a store. An agent also needs to know what each product is and should cost, when the store is open, which team does what, what the store's own rules are, and whether a quiet feed means nothing happened or the feed was down. Without records for these, every consumer works them out on its own, and an agent built for one store's conventions misreads another's. OISS 0.3 adds six reference record types, an additive change:
+
+| Record | What it says | Typical source |
+| --- | --- | --- |
+| Item | What a product is, by GTIN: name, brand, size, department and category | Item master, GS1 GDSN |
+| Price | The price in effect over a window: regular, promotion, clearance or member | Price file, promotions system |
+| Store profile | Opening hours, the teams tasks go to and what each covers, checkout capacity, and the store's operating rules as named thresholds | Store operations and workforce systems |
+| Feed status | Which zones and fixtures a source covered over an interval, how completely, and any outage | Each vendor's system, or the retailer's integration layer |
+| Sales summary | Units sold and sales value by item over an interval, aggregated only | Point of sale |
+| Inventory | Units on hand and on order, as of a time | Inventory and replenishment systems |
+
+Each store gets its own reference records, as with every other record type. Transactions, baskets and anything about individual people stay out. The [reference data proposal](https://github.com/bcyong/oiss/blob/main/docs/rfc/reference-records.md) gives the reasons for each record and how the questions it raised were settled.
 
 ### Adapters
 
@@ -119,7 +132,7 @@ A vendor, the retailer, or the community can write the adapter for a feed, and o
 A standard that stores depend on has to change without forcing every vendor to upgrade on the same day. OISS is built for a store whose data comes from systems on different versions at once.
 
 - **Every record names its version:** a store can hold records from a vendor on the newest version beside records from one that hasn't upgraded, and each is checked by its own version's rules.
-- **Upgrades only add, until a major version:** a minor version adds fields and values; a system built for the last one keeps working by ignoring what it doesn't know. Changes that would break a system wait for a major version, with notice and a migration note.
+- **Upgrades only add, until a major version:** a minor version adds fields and values; a system built for the last one keeps working by ignoring what it doesn't know. Changes that would break a system wait for a major version, with notice and a migration note. OISS 0.2 and 0.3 were both minor versions of this kind.
 - **Unknowns stay private:** a system that meets a privacy level or record type it doesn't recognize treats it as restricted, so a newer version never makes an older system show more than it should.
 - **A place for vendor data:** a vendor can send data OISS doesn't define yet, labelled as its own, instead of keeping a side channel. Data that several vendors send is a candidate for the shared core. The ban on personal and biometric data applies there too.
 - **A register of feeds:** each connected system states which records and versions it sends and reads, so an IT team can see when every vendor has moved and an old version can be retired.
@@ -133,8 +146,9 @@ OISS includes a reference design for a Store Operations Assistant: a set of AI a
 - **Front-end:** watches checkout lines and suggests when to open more registers.
 - **Loss prevention:** groups related incidents and their evidence for review.
 - **Store insights:** answers a manager's questions across all sources, flags where two sources disagree about the same shelf, and compares the store with others in its district.
+- **Records:** answers questions about the records themselves: what they cover, a record's history, the store's hours, teams and rules, prices and stock, and what each feed covered.
 
-The agents read OISS records and never process raw video. Each answer and task cites the records behind it, so a manager can check it before acting.
+The agents read OISS records and never process raw video. Where two sources disagree about a shelf, a vision model can take a second look at a single still image of it; its verdict is recorded as an Annotation on the records it checks and never overrides them. Each answer and task cites the records behind it, so a manager can check it before acting.
 
 An early reference demonstration is at [open-intelligent-store.netlify.app](https://open-intelligent-store.netlify.app/): a simulated grocery store fed by four representative vendors and the retailer's own systems, with three more stores in its district for comparison. The OISS specification holds the technical detail.
 
@@ -202,7 +216,7 @@ Store intelligence involves cameras, shoppers, and associates, so OISS builds pr
 - **People decide:** agents can flag a suspected loss event and gather its evidence, but a person reviews it before anyone is approached or accused.
 - **Associates are not scored by stealth:** task records measure how quickly store issues are fixed. They are not a way to score individual associates without their knowledge.
 - **The retailer controls sharing:** nothing flows to a vendor, a brand, or an agent platform unless the retailer chooses to share it.
-- **Security and provenance:** every record names its source and time, so systems can authenticate feeds and agents can show where each fact came from.
+- **Security and provenance:** every record names its source, what kind of source it is (a shelf robot, a camera, a person, a model) and its time, so systems can authenticate feeds and agents can show where each fact came from.
 
 Local law, such as privacy and biometric rules, still governs each deployment. OISS is meant to make compliance with it easier to show.
 
@@ -220,7 +234,7 @@ The plan is for a neutral industry body to govern OISS.
 3. How much of a store's layout should be shared with vendors, and how should it be protected?
 4. Should shelf observations travel as native EPCIS events, or as OISS records with a published EPCIS mapping?
 5. How should conformance be tested and recognized, so retailers can trust a vendor's claim of OISS support?
-6. Are Item, Price and StoreProfile the right reference data to add first, and should Item and Price be set per store or per group of stores?
+6. OISS 0.3 sends each store its own Item, Price and StoreProfile records, even where a chain or price zone sets them for many stores. Should a later version let one record cover a group of stores?
 
 ### Request for comment
 
@@ -244,6 +258,7 @@ Comments are welcome from retailers, CPG brands, technology vendors, and standar
 | --- | --- |
 | Adapter | A small piece of software that translates one vendor's output into OISS records |
 | AI agent | Software that reads data, reasons about it, and takes or proposes an action, such as raising a task |
+| Annotation | An OISS record that comments on records that already exist, such as a second look at a shelf read, without changing what they say |
 | CBV | Core Business Vocabulary: GS1's standard list of business steps and product states used with EPCIS |
 | CloudEvents | An open, vendor-neutral envelope for describing an event that one system sends to another, stewarded by the Cloud Native Computing Foundation |
 | CPG | Consumer packaged goods: the brands and manufacturers whose products retailers sell |
