@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { vendorOf } from "./vendors.ts";
-import type { IndexedDay } from "./day.ts";
+import { secondsOf, type IndexedDay } from "./day.ts";
 import { crossCheckOf, crossCheckText } from "./crossCheck.ts";
 import { ANNOTATION_KIND, assigneeName, checkoutName, duration, summarize, TASK_KIND, TASK_OUTCOME, TASK_STATE, flagDetail, flagName, humanize, INCIDENT_LABEL, INCIDENT_STATUS, itemNameAt, money, pct, PRIVACY, SPEC_SLUG, STATUS_LABEL, timeOf, typeName, zoneName } from "./describe.ts";
 import { EvidencePreview } from "./EvidencePreview.tsx";
@@ -404,8 +404,9 @@ function Details({ day, record, onInspect, t }: { day: IndexedDay; record: AnyRe
 }
 
 /** Annotations on a record: comments beside it, such as a second look, which never change what it says. */
-function AnnotationRows({ day, id, onInspect }: { day: IndexedDay; id: string; onInspect: (id: string) => void }) {
-  const notes = day.annotationsAbout.get(id);
+function AnnotationRows({ day, id, onInspect, t }: { day: IndexedDay; id: string; onInspect: (id: string) => void; t?: number }) {
+  // Only the annotations made by the time shown: a later one hasn't been made yet.
+  const notes = day.annotationsAbout.get(id)?.filter((a) => t === undefined || secondsOf(day, a.time) <= t);
   if (!notes?.length) return null;
   return (
     <>
@@ -485,7 +486,7 @@ export function Inspector({ day, record, onInspect, onClose, following, t, media
             <dt>Time</dt>
             <dd>{timeOf(day, record)}</dd>
             <Details day={day} record={record} onInspect={onInspect} t={t} />
-            <AnnotationRows day={day} id={record.id} onInspect={onInspect} />
+            <AnnotationRows day={day} id={record.id} onInspect={onInspect} t={t} />
             {provenance && <ProvenanceRows p={provenance} />}
             <dt>Source</dt>
             <dd className="mono small">{record.source}</dd>

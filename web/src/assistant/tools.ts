@@ -1,5 +1,5 @@
 import { crossCheckOf } from "../crossCheck.ts";
-import { isCamera, isLabel, isRobot, priceOf, zoneOfKind, disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
+import { isCamera, isLabel, isRobot, itemAt, priceOf, profileOfDay, zoneOfKind, disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
 import { assigneeName, checkoutName, INCIDENT_LABEL, INCIDENT_STATUS, money, observer, STATUS_LABEL, TASK_KIND, TASK_OUTCOME, TASK_STATE, zoneName } from "../describe.ts";
 import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind } from "../oiss.ts";
 import { effectivePrivacy } from "../versions.ts";
@@ -42,12 +42,12 @@ const DONE_STATES = new Set(["done", "verified"]);
 const NO_REASON = "The record doesn't say why.";
 
 /** The team a kind of work goes to, as the store's StoreProfile gives it; undefined when the records don't say. */
-const routeId = (day: IndexedDay, kind: TaskData["kind"], department?: string): { id: string; name: string } | undefined => teamFor(day.profile, kind, department, kind === "open_lane" ? FRONT(day) : undefined);
-const routedTo = (day: IndexedDay, kind: TaskData["kind"], department?: string) => routeId(day, kind, department)?.name;
+const routeId = (day: IndexedDay, t: number, kind: TaskData["kind"], department?: string): { id: string; name: string } | undefined => teamFor(profileOfDay(day, t), kind, department, kind === "open_lane" ? FRONT(day) : undefined);
+const routedTo = (day: IndexedDay, t: number, kind: TaskData["kind"], department?: string) => routeId(day, t, kind, department)?.name;
 
 /** Waits at or above this many seconds, with a staffed lane closed, call for another lane: the StoreProfile's open-lane rule, if it gives one. */
-const openLaneSeconds = (day: IndexedDay) => {
-  const rule = ruleOf(day.profile, "open-lane");
+const openLaneSeconds = (day: IndexedDay, t: number) => {
+  const rule = ruleOf(profileOfDay(day, t), "open-lane");
   return rule && rule.metric === "avgWaitSeconds" ? rule.threshold : undefined;
 };
 
@@ -84,7 +84,7 @@ const cancelReason = (d: TaskData) => outcomeText(d) ?? NO_REASON;
 
 /** What an item is, and the price the register charges for it and whether it is on promotion at time t. */
 function itemOf(day: IndexedDay, v: FacingView, t: number) {
-  const it = day.items.get(v.facing.gtin);
+  const it = itemAt(day, v.facing.gtin, t);
   const { price, promo } = priceOf(day, v.facing.gtin, t);
   return { item: it?.name ?? v.facing.gtin, gtin: v.facing.gtin, department: it?.department, promo: promo || undefined, priceAtRegister: price ? money(price) : undefined };
 }
@@ -105,7 +105,7 @@ function taskLine(day: IndexedDay, view: TaskView, t: number) {
     state: TASK_STATE[r.data.state],
     title: r.data.title,
     assignedTo,
-    routedTo: assignedTo ? undefined : routedTo(day, r.data.kind, departmentAt(day, r.data.location.facing)),
+    routedTo: assignedTo ? undefined : routedTo(day, t, r.data.kind, departmentAt(day, r.data.location.facing, t)),
     raised: clock(view.times[0]!),
     changed: clock(changedAt(view, t)),
     confirmedBy: r.data.verification?.verifiedBy,
@@ -116,9 +116,9 @@ function taskLine(day: IndexedDay, view: TaskView, t: number) {
 }
 
 /** The department of the item on a facing. */
-function departmentAt(day: IndexedDay, facing?: string): string | undefined {
+function departmentAt(day: IndexedDay, facing: string | undefined, t: number): string | undefined {
   const v = facing === undefined ? undefined : day.facings.find((f) => f.facing.id === facing);
-  return v && day.items.get(v.facing.gtin)?.department;
+  return v && itemAt(day, v.facing.gtin, t)?.department;
 }
 
 /** "assigned to Grocery team", or the state on its own. */
@@ -228,16 +228,16 @@ function storeSummary(day: IndexedDay, t: number): ToolResult {
     checkoutIncidents: incidents.length,
     checkoutIncidentReviews: reviews,
     checkoutIncidentFindings: reviewFindings,
-    staffedLanes: lane(front, staffedLaneCount(day)),
-    selfCheckout: lane(sco, selfCheckoutCount(day)),
+    staffedLanes: lane(front, staffedLaneCount(day, t)),
+    selfCheckout: lane(sco, selfCheckoutCount(day, t)),
     feeds: feedsAt(day.feedStatuses, msAt(day, t)).map((r) => ({ feed: r.data.provenance.system, state: r.data.state, window: intervalOf(day, r), zonesCovered: r.data.coverage?.zones?.length, completeness: r.data.coverage?.completeness, outages: r.data.outages?.length || undefined, record: r.id })),
     note: "feeds is each feed's latest FeedStatus: whether it covered what it should, so a part of the store with no reads can be told from one a feed didn't reach. Shelf counts are from each facing's latest shelf read at this time. A task marked done is confirmed only when a later record shows the fix; some kinds, such as exception reviews, need no confirmation. cancelledByReason gives the reason each cancelled task's record names. checkoutIncidentFindings are the reviewers' findings.",
   };
 }
 
 const intervalOf = (day: IndexedDay, r: { data: { window: { start: string; end: string } } }) => `${clock(secondsOf(day, r.data.window.start))} to ${clock(secondsOf(day, r.data.window.end))}`;
-const staffedLaneCount = (day: IndexedDay) => day.profile?.checkout?.staffedLanes ?? day.layout.fixtures.filter((f) => f.kind === "checkout_lane").length;
-const selfCheckoutCount = (day: IndexedDay) => day.profile?.checkout?.selfCheckoutStations ?? day.layout.fixtures.filter((f) => /^sco-/.test(f.id)).length;
+const staffedLaneCount = (day: IndexedDay, t: number) => profileOfDay(day, t)?.checkout?.staffedLanes ?? day.layout.fixtures.filter((f) => f.kind === "checkout_lane").length;
+const selfCheckoutCount = (day: IndexedDay, t: number) => profileOfDay(day, t)?.checkout?.selfCheckoutStations ?? day.layout.fixtures.filter((f) => /^sco-/.test(f.id)).length;
 
 function shelfGaps(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
   const want = str(args.status) || "out_of_stock";
@@ -251,7 +251,7 @@ function shelfGaps(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
     const st = obs?.data.status;
     if (!obs || !st) continue;
     if (!(want === "both" ? st === "out_of_stock" || st === "low_stock" : st === want)) continue;
-    const it = day.items.get(v.facing.gtin);
+    const it = itemAt(day, v.facing.gtin, t);
     if (dept && it?.department !== dept && !it?.department.includes(dept) && !zoneName(day, v.zone).toLowerCase().includes(dept.replaceAll("_", " "))) continue;
     const from = since(v, t) ?? t;
     const gap = notInStockSince(v, t) ?? from;
@@ -282,7 +282,7 @@ function shelfGaps(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
       zoneTrafficLast15Min: traffic.get(v.zone),
       replenishment: rep.status,
       replenishmentTask: taskRef(rep.task),
-      routedTo: rep.task ? undefined : routedTo(day, "replenish", day.items.get(v.facing.gtin)?.department),
+      routedTo: rep.task ? undefined : routedTo(day, t, "replenish", itemAt(day, v.facing.gtin, t)?.department),
       stock: stockOf(day, v.facing.gtin, t),
     };
   });
@@ -319,7 +319,7 @@ function report(day: IndexedDay, hit: { r: OissRecord<ShelfObservationData>; at:
     at: clock(hit.at),
     status: d.status && STATUS_LABEL[d.status],
     fillLevel: d.fillLevel,
-    onFacing: d.observedGtin && d.observedGtin !== d.planogramGtin ? day.items.get(d.observedGtin)?.name ?? d.observedGtin : undefined,
+    onFacing: d.observedGtin && d.observedGtin !== d.planogramGtin ? itemAt(day, d.observedGtin, hit.at)?.name ?? d.observedGtin : undefined,
     tagPrice: d.tagPrice && money(d.tagPrice),
     priceFile: d.systemPrice && money(d.systemPrice),
     flags: d.flags?.length ? d.flags : undefined,
@@ -339,7 +339,7 @@ function findItem(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
   const n = int(args.limit, 5, 10);
   const words = q.split(/\s+/).filter(Boolean);
   const matches = day.facings.filter((v) => {
-    const name = (day.items.get(v.facing.gtin)?.name ?? "").toLowerCase();
+    const name = (itemAt(day, v.facing.gtin, t)?.name ?? "").toLowerCase();
     return v.facing.id.toLowerCase() === q || v.facing.gtin === q || words.every((w) => name.includes(w));
   });
   return {
@@ -424,7 +424,7 @@ function tagStatus(day: IndexedDay, v: FacingView, t: number): { bucket: TagBuck
       shelfLabel: label && { record: label.r.id, at: clock(label.at), shows: money(label.r.data.tagPrice), flagged: labelWrong },
       robotAndLabelsDisagree: robotTag !== undefined && labelShows !== undefined && robotTag !== labelShows,
       fixTask: taskRef(view && taskLine(day, view, t)),
-      routedTo: view ? undefined : routedTo(day, "fix_shelf_tag"),
+      routedTo: view ? undefined : routedTo(day, t, "fix_shelf_tag"),
     },
   };
 }
@@ -465,7 +465,7 @@ function frontEndStatus(day: IndexedDay, t: number, args: ToolArgs): ToolResult 
     }
     return out;
   };
-  const staffed = staffedLaneCount(day);
+  const staffed = staffedLaneCount(day, t);
   const latest = zoneMetricAt(day, FRONT(day), t);
   const laneTasks = tasksAt(day, t)
     .filter(({ latest }) => latest.data.kind === "open_lane")
@@ -481,7 +481,7 @@ function frontEndStatus(day: IndexedDay, t: number, args: ToolArgs): ToolResult 
   const openLaneNow = openTask && stateWithTeam(openTask.latest.data.state, assigneeName(openTask.latest.data.assignedTo));
   // Another store's records may leave out a metric, and its layout may list no staffed lanes: say only what they give.
   const canJudge = m?.avgWaitSeconds !== undefined && staffed > 0;
-  const threshold = openLaneSeconds(day);
+  const threshold = openLaneSeconds(day, t);
   const meets = canJudge && threshold !== undefined && m!.avgWaitSeconds! >= threshold && (m?.openLanes ?? staffed) < staffed;
   const reading = m && [m.openLanes !== undefined ? (staffed > 0 ? `${m.openLanes} of ${staffed} staffed lanes open` : `${m.openLanes} lanes open`) : undefined, m.queueLength !== undefined ? `${m.queueLength} in line` : undefined, m.avgWaitSeconds !== undefined ? `${m.avgWaitSeconds} s average wait` : undefined].filter(Boolean).join(", ");
   const verdict = !canJudge || threshold === undefined
@@ -495,13 +495,13 @@ function frontEndStatus(day: IndexedDay, t: number, args: ToolArgs): ToolResult 
     answer: latest ? `${reading ? `${reading} ` : ""}(${intervalOf(day, latest)}). ${verdict}`.replace(/^\(/, "Front-end reading (") : "No front-end reading yet today.",
     hours,
     staffedLanesInStore: staffed,
-    selfCheckoutStations: selfCheckoutCount(day),
+    selfCheckoutStations: selfCheckoutCount(day, t),
     now: latest && { record: latest.id, interval: intervalOf(day, latest), inLine: m?.queueLength, avgWaitSeconds: m?.avgWaitSeconds, openLanes: m?.openLanes, of: staffed, meetsOpenLaneRule: meets },
-    openLaneRule: ruleOf(day.profile, "open-lane")?.description ?? "The records don't give the store's rule for opening another staffed lane: it has no StoreProfile with one.",
+    openLaneRule: ruleOf(profileOfDay(day, t), "open-lane")?.description ?? "The records don't give the store's rule for opening another staffed lane: it has no StoreProfile with one.",
     staffedLanes: series(FRONT(day)),
     selfCheckout: series(SCO(day)),
     openLaneTasks: laneTasks,
-    routedTo: meets && !openTask ? routedTo(day, "open_lane") : undefined,
+    routedTo: meets && !openTask ? routedTo(day, t, "open_lane") : undefined,
   };
 }
 
@@ -523,7 +523,7 @@ type ReviewBucket = "notReviewed" | "reviewed" | "reviewCancelled";
 function reviewOf(day: IndexedDay, inc: OissRecord<IncidentData>, t: number): { bucket: ReviewBucket; status: string; finding?: string; task?: ReturnType<typeof taskLine> } {
   const view = day.tasks.find((v) => v.versions[0]!.data.kind === "review_exception" && v.versions[0]!.data.basedOn?.includes(inc.id));
   const r = view && taskAt(view, t);
-  if (!view || !r) return { bucket: "notReviewed", status: `Not reviewed yet. No review task yet; the store routes exception reviews to the ${routedTo(day, "review_exception")}.` };
+  if (!view || !r) return { bucket: "notReviewed", status: `Not reviewed yet. No review task yet; the store routes exception reviews to the ${routedTo(day, t, "review_exception")}.` };
   const task = taskLine(day, view, t);
   const at = clock(changedAt(view, t));
   if (OPEN_STATES.has(r.data.state)) return { bucket: "notReviewed", status: `Not reviewed yet. Review task ${stateWithTeam(r.data.state, task?.assignedTo)}.`, task };
@@ -564,7 +564,7 @@ function checkoutIncidents(day: IndexedDay, t: number, args: ToolArgs): ToolResu
       checkout: checkoutName(r.data.location.fixture),
       review: review.status,
       vendorStatus: INCIDENT_STATUS[r.data.status] ?? r.data.status,
-      items: r.data.gtins?.map((g) => day.items.get(g)?.name ?? g),
+      items: r.data.gtins?.map((g) => itemAt(day, g, t)?.name ?? g),
       vendorSummary: r.data.summary,
       confidence: r.data.confidence,
       evidence: r.data.evidence?.map((id) => ({ id, retainUntil: day.evidence.get(id)?.data.retainUntil?.slice(0, 10) })),
@@ -610,7 +610,7 @@ export function decideTask(day: IndexedDay, t: number, kind: string, facing: str
   if (t < day.open || t >= day.close) return { decision: "rejected", reason: "The store is closed, so no shelf task can be raised now." };
   const v = day.facings.find((f) => f.facing.id === facing);
   if (!v) return { decision: "rejected", reason: `There is no facing ${facing || "with that id"}. Use a facing id from a tool result.` };
-  const name = day.items.get(v.facing.gtin)?.name ?? facing;
+  const name = itemAt(day, v.facing.gtin, t)?.name ?? facing;
   const open = (day.tasksByFacing.get(facing) ?? []).map((view) => ({ view, r: taskAt(view, t) })).find(({ r }) => r && r.data.kind === kind && OPEN_STATES.has(r.data.state));
   if (open) return { decision: "rejected", reason: `A ${TASK_KIND[kind as ProposalKind].toLowerCase()} task for ${name} is already ${TASK_STATE[open.r!.data.state].toLowerCase()}.`, openTask: open.r!.id };
   const obs = latestObservation(v, t);
@@ -637,7 +637,7 @@ export function decideTask(day: IndexedDay, t: number, kind: string, facing: str
     const label = tag.row.shelfLabel as { record: string } | undefined;
     basedOn = (robot?.flagged ? robot.record : label?.record) ?? latest!.r.id;
   }
-  const team = routeId(day, kind as ProposalKind, day.items.get(v.facing.gtin)?.department);
+  const team = routeId(day, t, kind as ProposalKind, itemAt(day, v.facing.gtin, t)?.department);
   return { decision: "proposed", proposal: { kind: kind as ProposalKind, facing, title, assignedTo: team?.id ?? "", team: team?.name ?? "", basedOn } };
 }
 
@@ -722,7 +722,7 @@ function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolRe
         robotPasses: g.passes,
         status: standing ? "Still disagreeing: the robot hasn't passed the facing again since." : `Settled: the robot's later pass at ${clock(lastRobot!.at)} no longer disagrees.`,
         settledBy: standing ? undefined : lastRobot!.r.id,
-        routedTo: routedTo(day, d.kind === "price" ? "fix_shelf_tag" : d.kind === "misplaced_item" ? "go_back" : "replenish", item.department),
+        routedTo: routedTo(day, t, d.kind === "price" ? "fix_shelf_tag" : d.kind === "misplaced_item" ? "go_back" : "replenish", item.department),
       },
     };
   });
@@ -809,7 +809,7 @@ export function storeCard(day: IndexedDay, t: number): StoreCard {
     longestIntervalWaitSeconds: waits.length ? Math.max(...waits) : 0,
     latestAvgWaitSeconds: latest?.data.metrics.avgWaitSeconds,
     staffedLanesOpen: latest?.data.metrics.openLanes,
-    staffedLanes: staffedLaneCount(day),
+    staffedLanes: staffedLaneCount(day, t),
     checkoutExceptions: incidents.length,
     checkoutExceptionsNotReviewed: incidents.filter((r) => reviewOf(day, r, t).bucket === "notReviewed").length,
     vendorDisagreementsStanding: disagreements,
@@ -825,7 +825,7 @@ function replenishmentTeams(day: IndexedDay, t: number, match: (d: TaskData) => 
   for (const { latest } of tasksAt(day, t)) {
     const d = latest.data;
     if (d.kind !== "replenish" || !match(d)) continue;
-    const team = assigneeName(d.assignedTo) || routedTo(day, "replenish", departmentAt(day, d.location.facing)) || "a team the records don't name";
+    const team = assigneeName(d.assignedTo) || routedTo(day, t, "replenish", departmentAt(day, d.location.facing, t)) || "a team the records don't name";
     counts.set(team, (counts.get(team) ?? 0) + 1);
   }
   return [...counts]
@@ -889,7 +889,7 @@ function compareStores(day: IndexedDay, t: number, peers: PeerStore[] | undefine
   // Shelf work routes by each item's department, so a shelf figure lists every team it could go to, by name: a
   // phrase such as "the team for each item's department" comes back from the model as "department team",
   // which isn't a team.
-  const teams = [...new Set([...day.items.values()].map((i) => routedTo(day, "replenish", i.department)))].sort();
+  const teams = [...new Set([...day.items.values()].map((i) => routedTo(day, t, "replenish", i.department)))].sort();
   const shelfTeams = `${teams.slice(0, -1).join(", ")} or ${teams.at(-1)}, whichever handles the item`;
   // Which teams this store's own replenishment tasks sit with, so an answer can name them.
   const byTeam: Partial<Record<keyof StoreCard, string>> = {
@@ -908,7 +908,7 @@ function compareStores(day: IndexedDay, t: number, peers: PeerStore[] | undefine
     const bottom = better === "higher" ? Math.min(...values) : Math.max(...values);
     const named = (v: number) => `${stores.filter((c) => value(c) === v).map((c) => c.name).join("; ")} (${v})`;
     const avg = values.reduce((a, b) => a + b, 0) / values.length;
-    const team = ROUTED[key] ? routedTo(day, ROUTED[key]) : SHELF_FIGURES.has(key) ? shelfTeams : undefined;
+    const team = ROUTED[key] ? routedTo(day, t, ROUTED[key]) : SHELF_FIGURES.has(key) ? shelfTeams : undefined;
     const mineByTeam = byTeam[key] || undefined;
     ranks[label] =
       top === bottom
@@ -1018,7 +1018,7 @@ function stockForecast(day: IndexedDay, t: number, args: ToolArgs, run: Forecast
     .filter((r): r is { v: FacingView; p: number; record: string } => typeof r.p === "number");
   const inDept = scored.filter(({ v }) => {
     if (!dept) return true;
-    const d = day.items.get(v.facing.gtin)?.department ?? "";
+    const d = itemAt(day, v.facing.gtin, t)?.department ?? "";
     return d === dept || d.includes(dept) || zoneName(day, v.zone).toLowerCase().includes(dept.replaceAll("_", " "));
   });
   inDept.sort((a, b) => b.p - a.p);
@@ -1041,7 +1041,7 @@ function stockForecast(day: IndexedDay, t: number, args: ToolArgs, run: Forecast
       record,
       zoneTrafficLast15Min: traffic.get(v.zone),
       openReplenishmentTask: open,
-      routedTo: open ? undefined : routedTo(day, "replenish", day.items.get(v.facing.gtin)?.department),
+      routedTo: open ? undefined : routedTo(day, t, "replenish", itemAt(day, v.facing.gtin, t)?.department),
     };
   });
   const hours = meta.passEvery !== undefined ? Math.round((meta.passEvery / 3600) * 10) / 10 : undefined;

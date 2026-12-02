@@ -1,8 +1,8 @@
 import { adaptLpAlerts, demo001Config, type MockLpAlert } from "@oiss/adapters/mock-lp-alerts";
 import type { DayFiles } from "./load.ts";
 import { readable } from "./versions.ts";
-import { allRecords, type FeedStatusData, type InventoryData, type PriceData, type SalesSummaryData, type StoreProfileData } from "./oiss.ts";
-import { byItem, itemsOf, priceAt, profileOf, type ByItem } from "./reference.ts";
+import { allRecords, type ItemData, type FeedStatusData, type InventoryData, type PriceData, type SalesSummaryData, type StoreProfileData } from "./oiss.ts";
+import { byItem, itemsOf, priceAt, profileAt, profilesOf, type ByItem } from "./reference.ts";
 import type { AnnotationData, AnyRecord, EvidenceData, Facing, Fixture, IncidentData, OissRecord, Point, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, Zone, ZoneMetricData } from "./oiss.ts";
 
 export interface Rect {
@@ -102,8 +102,10 @@ export interface IndexedDay {
   paths: PathView[];
   /** What each item is and costs: from the day's Item and Price records when it has them, else its item master. */
   items: Map<string, DayFiles["itemMaster"]["items"][number]>;
-  /** How the store runs, from its latest StoreProfile, when the day has one. */
-  profile?: StoreProfileData;
+  /** How the store runs: its StoreProfiles, oldest first. Read one with profileAt, since a later one may change it. */
+  profiles: OissRecord<StoreProfileData>[];
+  /** Item records by GTIN, oldest first, so an item is named as it was at the time asked (itemAt). */
+  itemRecords: ByItem<ItemData>;
   /** Price, Inventory and SalesSummary records by GTIN, and every FeedStatus, ascending by time. */
   prices: ByItem<PriceData>;
   inventory: ByItem<InventoryData>;
@@ -232,7 +234,8 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
   for (const r of records.shelfObservations) {
     const v = facingIndex.get(r.data.location.facing);
     if (!v) continue;
-    v.times.push(sec(r.data.window.end));
+    // When the read became known: as it was made, or when it arrived if it was sent later. Nothing counts before it arrives.
+    v.times.push(Math.max(sec(r.data.window.end), sec(r.time)));
     v.obs.push(r);
   }
   for (const v of facings) {
@@ -250,9 +253,11 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
   const zoneArea = new Map(layout.zones.map((z) => [z.id, area(z.polygon)]));
   const zoneSeries = new Map<string, ZoneSeries>();
   let maxDensity = 0;
-  for (const r of records.zoneMetrics) {
+  // Each zone's metrics by when they became known: the end of their interval, or when they arrived if later.
+  const known = (r: OissRecord<ZoneMetricData>) => Math.max(sec(r.data.window.end), sec(r.time));
+  for (const r of [...records.zoneMetrics].sort((a, b) => known(a) - known(b))) {
     const s = zoneSeries.get(r.subject) ?? { end: [], recs: [] };
-    s.end.push(sec(r.data.window.end));
+    s.end.push(known(r));
     s.recs.push(r);
     zoneSeries.set(r.subject, s);
     const a = zoneArea.get(r.subject) ?? 0;
@@ -371,7 +376,8 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
     maxDensity,
     paths,
     items: new Map(itemsOf(files).items.map((i) => [i.gtin, i])),
-    profile: profileOf(files)?.data,
+    profiles: profilesOf(files),
+    itemRecords: byItem(records.itemRecords),
     prices: byItem(records.prices),
     inventory: byItem(records.inventory),
     sales: byItem(records.salesSummaries),
@@ -437,12 +443,34 @@ export const isLabel = (r: { source: string; data: unknown }) => sourceKindOf(r)
 export const zoneOfKind = (day: IndexedDay, kind: string): string | undefined => day.layout.zones.find((z) => z.kind === kind)?.id;
 
 /**
- * The register price and whether a promotion is on, for an item at store time t: from the Price records in effect
- * then, else the item master's.
+ * The register price and whether a promotion is on, for an item at store time t: from the Price records sent and
+ * in effect by then. The item master stands in only for an item the store sends no Price records for.
  */
+/** The StoreProfile in effect at store time t, if one had arrived by then. */
+export const profileOfDay = (day: IndexedDay, t: number): StoreProfileData | undefined => profileAt(day.profiles, day.midnightMs + t * 1000);
+
+/**
+ * An item as it was at store time t: its latest Item record that had arrived by then, with the price the register
+ * charged then. For a store that sends no Item records, the item master.
+ */
+export function itemAt(day: IndexedDay, gtin: string, t: number): IndexedDay["items"] extends Map<string, infer I> ? I | undefined : never {
+  const base = day.items.get(gtin);
+  const recs = day.itemRecords.get(gtin);
+  const rec = recs?.filter((r) => sec0(day, r.time) <= t).at(-1);
+  const { price, promo } = priceOf(day, gtin, t);
+  // An item the store sends Item records for is unknown until the first arrives; the item master stands in only for stores that send none.
+  if (recs?.length && !rec) return undefined;
+  if (!rec) return base && { ...base, ...(price ? { price } : {}), promo };
+  const d = rec.data;
+  return { gtin, name: d.name, department: d.department ?? base?.department ?? "", category: d.category ?? base?.category ?? "", price: price ?? base?.price ?? { amount: 0, currency: "USD" }, casePack: d.casePack ?? base?.casePack ?? 1, shrinkRisk: base?.shrinkRisk ?? "", promo };
+}
+const sec0 = (day: IndexedDay, iso: string) => (Date.parse(iso) - day.midnightMs) / 1000;
+
 export function priceOf(day: IndexedDay, gtin: string, t: number): { price?: { amount: number; currency: string }; promo: boolean } {
   const p = priceAt(day.prices, gtin, day.midnightMs + t * 1000);
   if (p) return { price: p.amount, promo: p.promo };
+  // A store that sends Price records for the item gives no price until one in effect has arrived.
+  if (day.prices.get(gtin)?.length) return { promo: false };
   const it = day.items.get(gtin);
   return { price: it?.price, promo: !!it?.promo };
 }

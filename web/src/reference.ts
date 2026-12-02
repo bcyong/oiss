@@ -42,8 +42,11 @@ export function itemsOf(files: DayFiles): ItemMaster {
   return r.itemRecords?.length ? itemMasterFrom(files.store, files.date, r.itemRecords, r.prices ?? []) : files.itemMaster;
 }
 
-/** The store's latest StoreProfile, if the day has one. */
-export const profileOf = (files: DayFiles): OissRecord<StoreProfileData> | undefined => [...(files.records.storeProfiles ?? [])].sort(byTime).at(-1);
+/** The store's StoreProfiles, oldest first: each says how the store runs from when it arrived. */
+export const profilesOf = (files: DayFiles): OissRecord<StoreProfileData>[] => [...(files.records.storeProfiles ?? [])].sort(byTime);
+
+/** The StoreProfile in effect at tMs: the latest that had arrived by then. */
+export const profileAt = (profiles: OissRecord<StoreProfileData>[], tMs: number): StoreProfileData | undefined => profiles.filter((p) => Date.parse(p.time) <= tMs).at(-1)?.data;
 
 /**
  * The team a StoreProfile gives a kind of task: the team that takes that kind for the item's department or
@@ -67,7 +70,8 @@ export function teamFor(profile: StoreProfileData | undefined, kind: TaskKind, d
  * item is in effect.
  */
 export function priceAt(prices: ByItem<PriceData>, gtin: string, tMs: number): { amount: PriceData["amount"]; priceType: PriceData["priceType"]; promo: boolean; record: string } | undefined {
-  const inEffect = (prices.get(gtin) ?? []).filter((p) => Date.parse(p.data.window.start) <= tMs && tMs <= Date.parse(p.data.window.end));
+  // Sent by then, and in effect then.
+  const inEffect = (prices.get(gtin) ?? []).filter((p) => Date.parse(p.time) <= tMs && Date.parse(p.data.window.start) <= tMs && tMs <= Date.parse(p.data.window.end));
   const special = inEffect.filter((p) => p.data.priceType === "promotion" || p.data.priceType === "clearance").at(-1);
   const chosen = special ?? inEffect.filter((p) => p.data.priceType === "regular").at(-1);
   if (!chosen) return undefined;
@@ -93,7 +97,7 @@ export function inventoryAt(inventory: ByItem<InventoryData>, gtin: string, tMs:
 
 /** Units of the item sold in the SalesSummaries whose window ended by t, and the records they came from. */
 export function soldBy(sales: ByItem<SalesSummaryData>, gtin: string, tMs: number): { units: number; records: string[]; through?: string } {
-  const done = (sales.get(gtin) ?? []).filter((r) => Date.parse(r.data.window.end) <= tMs);
+  const done = (sales.get(gtin) ?? []).filter((r) => Date.parse(r.time) <= tMs && Date.parse(r.data.window.end) <= tMs);
   return { units: done.reduce((n, r) => n + r.data.units, 0), records: done.map((r) => r.id), through: done.at(-1)?.data.window.end };
 }
 

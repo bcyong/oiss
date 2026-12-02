@@ -1,4 +1,4 @@
-import { clock, lastAtOrBefore, secondsOf, type IndexedDay } from "../day.ts";
+import { clock, itemAt, lastAtOrBefore, secondsOf, type IndexedDay } from "../day.ts";
 import { TASK_KIND, typeName } from "../describe.ts";
 import { feedsAt, inventoryAt, soldBy } from "../reference.ts";
 import { RECORD_LISTS, type AnyRecord, type EvidenceData, type IncidentData, type ItemData, type OissRecord, type ShelfObservationData, type TaskData, type TaskKind, type ZoneMetricData } from "../oiss.ts";
@@ -174,7 +174,7 @@ function latestState(day: IndexedDay, t: number, a: ToolArgs): ToolResult {
       facingsRead: latest.size,
       facingsNeverRead: facingsInLayout ? Math.max(0, facingsInLayout - latest.size) : undefined,
       byStatus: countBy(list, (r) => r.data.status),
-      rows: shown.slice(0, n).map((r) => ({ ...row(day, r), item: day.items.get(day.facings[day.facingById.get(r.data.location.facing) ?? -1]?.facing.gtin ?? "")?.name })),
+      rows: shown.slice(0, n).map((r) => ({ ...row(day, r), item: itemAt(day, day.facings[day.facingById.get(r.data.location.facing) ?? -1]?.facing.gtin ?? "", t)?.name })),
       note: "Each facing's latest ShelfObservation that reports a status. A facing never read has no status: unknown, not in stock.",
     };
   }

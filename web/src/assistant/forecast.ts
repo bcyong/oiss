@@ -1,4 +1,4 @@
-import { priceOf, lastAtOrBefore, taskAt, zoneMetricAt, type FacingView, type IndexedDay } from "../day.ts";
+import { itemAt, priceOf, lastAtOrBefore, taskAt, zoneMetricAt, type FacingView, type IndexedDay } from "../day.ts";
 import { LIMITS, type ContextRow, type FeatureValue, type ForecastInput, type ForecastReply, type Forecaster, type PredictRow } from "./forecastRows.ts";
 
 export { FEATURES, LIMITS, type ContextRow, type FeatureValue, type ForecastInput, type ForecastReply, type Forecaster, type PredictRow } from "./forecastRows.ts";
@@ -85,7 +85,7 @@ function featuresAt(day: IndexedDay, v: FacingView, robot: number[], t: number):
     const fb = v.statusObs[b]!.data.fillLevel;
     if (hours > 0 && fa !== undefined && fb !== undefined) drop = Math.max(-50, Math.min(50, (fa - fb) / hours));
   }
-  const item = day.items.get(v.facing.gtin);
+  const item = itemAt(day, v.facing.gtin, t);
   return {
     record: obs.id,
     values: [
