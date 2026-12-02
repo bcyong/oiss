@@ -43,6 +43,19 @@ async function get(path: string): Promise<Response> {
   return res;
 }
 
+/** A file of the day that older builds didn't write: empty when it isn't there. */
+const optional = async <T,>(path: string): Promise<T[]> => {
+  const res = await fetch(`${base}data/${path}`);
+  if (!res.ok) return [];
+  return path.endsWith(".json") ? [(await res.json()) as T] : parseLines<T>(await res.text());
+};
+
+const parseLines = <T,>(text: string): T[] =>
+  text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as T);
+
 const jsonl = async <T,>(path: string): Promise<T[]> =>
   (await (await get(path)).text())
     .split("\n")
@@ -54,7 +67,7 @@ export async function loadGoldenDay(): Promise<DayFiles> {
   const index = (await (await get("index.json")).json()) as { days: { store: string; date: string; seed: number; path: string }[] };
   const day = index.days[0];
   if (!day) throw new Error("No days in data/index.json");
-  const [storeLayout, shelfObservations, zoneMetrics, shopperPaths, evidence, incidents, tasks, mockShelfScans, mockLpAlerts, mockTrafficCsv, mockEsl, itemMaster] = await Promise.all([
+  const [storeLayout, shelfObservations, zoneMetrics, shopperPaths, evidence, incidents, tasks, mockShelfScans, mockLpAlerts, mockTrafficCsv, mockEsl, itemMaster, itemRecords, prices, storeProfiles, feedStatuses, salesSummaries, inventory] = await Promise.all([
     get(`${day.path}store-layout.json`).then((r) => r.json()),
     jsonl(`${day.path}shelf-observations.jsonl`),
     jsonl(`${day.path}zone-metrics.jsonl`),
@@ -67,13 +80,20 @@ export async function loadGoldenDay(): Promise<DayFiles> {
     get(`${day.path}vendor/mock-vendor-c-traffic.csv`).then((r) => r.text()),
     jsonl<MockEslEvent>(`${day.path}vendor/mock-vendor-d-esl.ndjson`),
     get(`${day.path}item-master.json`).then((r) => r.json()),
+    // The OISS 0.3 reference records.
+    optional(`${day.path}items.jsonl`),
+    optional(`${day.path}prices.jsonl`),
+    optional(`${day.path}store-profile.json`),
+    optional(`${day.path}feed-status.jsonl`),
+    optional(`${day.path}sales-summaries.jsonl`),
+    optional(`${day.path}inventory.jsonl`),
   ]);
   return {
     store: day.store,
     date: day.date,
     seed: day.seed,
     origin: "golden",
-    records: { storeLayout, shelfObservations, zoneMetrics, shopperPaths, evidence, incidents, tasks } as DayRecords,
+    records: { storeLayout, shelfObservations, zoneMetrics, shopperPaths, evidence, incidents, tasks, itemRecords, prices, storeProfiles, feedStatuses, salesSummaries, inventory } as DayRecords,
     itemMaster: itemMaster as ItemMaster,
     vendorFeeds: { mockShelfScans, mockLpAlerts, mockTrafficCsv, mockEsl },
   };

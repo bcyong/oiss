@@ -15,5 +15,12 @@ Each file breaks one rule. The validator must reject every one of them.
 | `task-unknown-outcome.json` | a task's outcome isn't one the vocabulary lists (schema enum) |
 | `extension-face-field.json` | an extension carries a face embedding, which OISS doesn't allow anywhere (no-personal-data) |
 | `extension-reserved-namespace.json` | an extension uses the oiss. namespace, which is reserved for the spec (schema) |
-| `shelf-observation-unknown-version.json` | names OISS 0.3, which doesn't exist yet (unsupported-version) |
+| `shelf-observation-unknown-version.json` | names OISS 0.4, which doesn't exist yet (unsupported-version) |
+| `annotation-unknown-finding.json` | an Annotation's finding gives a shelf status the vocabulary doesn't list (schema) |
+| `item-subject-not-gtin.json` | an Item's subject isn't its GTIN (subject-matches-gtin) |
+| `price-no-window.json` | a Price doesn't say when it is in effect (schema required) |
+| `store-profile-bad-hours.json` | opening hours written as 7am instead of 07:00 (schema) |
+| `feed-status-completeness-over-one.json` | a feed claims to have covered more than all of what it should (schema) |
+| `sales-summary-wrong-privacy.json` | a SalesSummary must be privacy class aggregate or restricted (schema) |
+| `inventory-negative-on-hand.json` | a negative count of units in the backroom (schema) |
 | `vendor-record-type-phone-number.json` | a vendor record type carries a phone number (no-personal-data) |

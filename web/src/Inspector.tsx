@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { vendorOf } from "./vendors.ts";
-import type { IndexedDay } from "./day.ts";
-import { assigneeName, checkoutName, duration, summarize, TASK_KIND, TASK_OUTCOME, TASK_STATE, flagDetail, flagName, humanize, INCIDENT_LABEL, INCIDENT_STATUS, itemNameAt, money, pct, PRIVACY, SPEC_SLUG, STATUS_LABEL, timeOf, typeName, zoneName } from "./describe.ts";
+import { secondsOf, type IndexedDay } from "./day.ts";
+import { crossCheckOf, crossCheckText } from "./crossCheck.ts";
+import { ANNOTATION_KIND, assigneeName, checkoutName, duration, summarize, TASK_KIND, TASK_OUTCOME, TASK_STATE, flagDetail, flagName, humanize, INCIDENT_LABEL, INCIDENT_STATUS, itemNameAt, money, pct, PRIVACY, SPEC_SLUG, STATUS_LABEL, timeOf, typeName, zoneName } from "./describe.ts";
 import { EvidencePreview } from "./EvidencePreview.tsx";
 import { VENDOR_NAME, type VendorRaw, vendorRawFor } from "./vendorRaw.ts";
 import { effectivePrivacy } from "./versions.ts";
-import type { AnyRecord, EvidenceData, IncidentData, OissRecord, Provenance, ShelfObservationData, ShopperPathData, StoreLayoutData, TaskData, ZoneMetricData } from "./oiss.ts";
+import type { AnnotationData, AnyRecord, EvidenceData, IncidentData, OissRecord, Provenance, ShelfObservationData, ShopperPathData, StoreLayoutData, TaskData, ZoneMetricData } from "./oiss.ts";
 
 /** Lists longer than this are cut in the JSON view, so a StoreLayout or a long path stays readable. */
 const LIST_LIMIT = 12;
@@ -203,7 +204,9 @@ function Details({ day, record, onInspect, t }: { day: IndexedDay; record: AnyRe
     case "oiss.Evidence": {
       const d = (record as OissRecord<EvidenceData>).data;
       const backs: AnyRecord | undefined =
-        day.files.records.shelfObservations.find((o) => o.data.evidence?.includes(record.id)) ?? (day.files.records.incidents ?? []).find((o) => o.data.evidence?.includes(record.id));
+        day.files.records.shelfObservations.find((o) => o.data.evidence?.includes(record.id)) ??
+        (day.files.records.incidents ?? []).find((o) => o.data.evidence?.includes(record.id)) ??
+        (day.files.records.annotations ?? []).find((o) => o.data.evidence?.includes(record.id));
       return (
         <>
           <dt>Media</dt>
@@ -342,9 +345,85 @@ function Details({ day, record, onInspect, t }: { day: IndexedDay; record: AnyRe
         </>
       );
     }
+    case "oiss.Annotation": {
+      const d = (record as OissRecord<AnnotationData>).data;
+      const c = crossCheckOf(record as OissRecord<AnnotationData>);
+      return (
+        <>
+          <dt>What</dt>
+          <dd>{ANNOTATION_KIND[d.kind] ?? "Note"}: a comment on the records below. It doesn't change their state.</dd>
+          <dt>About</dt>
+          <dd>
+            {d.about.map((id, i) => (
+              <span key={id}>
+                {i ? ", " : ""}
+                {day.byId.has(id) ? (
+                  <button type="button" className="link" onClick={() => onInspect(id)}>
+                    {typeName(day.byId.get(id)!.type)} {id}
+                  </button>
+                ) : (
+                  <span className="mono">{id}</span>
+                )}
+              </span>
+            ))}
+          </dd>
+          {d.location?.facing && (
+            <>
+              <dt>Item</dt>
+              <dd>{itemNameAt(day, d.location.facing)}</dd>
+            </>
+          )}
+          {d.finding?.status && (
+            <>
+              <dt>Found</dt>
+              <dd>
+                {STATUS_LABEL[d.finding.status]}
+                {d.agrees === true ? ", which agrees" : d.agrees === false ? ", which disagrees" : ""}
+                {d.confidence !== undefined ? ` (confidence ${pct(d.confidence)})` : ""}
+              </dd>
+            </>
+          )}
+          {d.note && (
+            <>
+              <dt>Note</dt>
+              <dd>{d.note}</dd>
+            </>
+          )}
+          {c && (
+            <>
+              <dt>Cross-check</dt>
+              <dd>{crossCheckText(day, c)}</dd>
+            </>
+          )}
+        </>
+      );
+    }
     default:
       return null;
   }
+}
+
+/** Annotations on a record: comments beside it, such as a second look, which never change what it says. */
+function AnnotationRows({ day, id, onInspect, t }: { day: IndexedDay; id: string; onInspect: (id: string) => void; t?: number }) {
+  // Only the annotations made by the time shown: a later one hasn't been made yet.
+  const notes = day.annotationsAbout.get(id)?.filter((a) => t === undefined || secondsOf(day, a.time) <= t);
+  if (!notes?.length) return null;
+  return (
+    <>
+      <dt>Annotations</dt>
+      <dd>
+        {notes.map((a) => (
+          <span key={a.id} className="annotation-row">
+            <button type="button" className="link" onClick={() => onInspect(a.id)}>
+              {summarize(day, a)}
+            </button>{" "}
+            at {timeOf(day, a)}
+            <br />
+          </span>
+        ))}
+      </dd>
+    </>
+  );
 }
 
 export function Inspector({ day, record, onInspect, onClose, following, t, mediaFor }: { day: IndexedDay; record: AnyRecord; /** A loaded image or clip for an Evidence record's uri, as an address the page can show (the Explorer's). */ mediaFor?: (uri: string) => string | undefined; onInspect: (id: string) => void; onClose?: () => void; following: boolean; /** The playback time, so a task's history stops there. */ t?: number }) {
@@ -407,6 +486,7 @@ export function Inspector({ day, record, onInspect, onClose, following, t, media
             <dt>Time</dt>
             <dd>{timeOf(day, record)}</dd>
             <Details day={day} record={record} onInspect={onInspect} t={t} />
+            <AnnotationRows day={day} id={record.id} onInspect={onInspect} t={t} />
             {provenance && <ProvenanceRows p={provenance} />}
             <dt>Source</dt>
             <dd className="mono small">{record.source}</dd>

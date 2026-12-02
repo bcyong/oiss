@@ -91,7 +91,7 @@ export interface TrafficResult {
 
 export function adaptTraffic(rows: MockTrafficRow[], config: TrafficAdapterConfig): TrafficResult {
   const source = `urn:oiss:${config.store}:mock-vendor-c:people-counting`;
-  const provenance = { system: "Mock people-counting system", vendor: "Vendor C", model: { name: "people-counter", version: "0.2" }, adapter: ADAPTER, synthetic: true };
+  const provenance = { system: "Mock people-counting system", vendor: "Vendor C", sourceKind: "people_counting", model: { name: "people-counter", version: "0.2" }, adapter: ADAPTER, synthetic: true };
   const result: TrafficResult = { metrics: [], rejected: [] };
   const nextId = idCounter(config.timezone);
   rows.forEach((r, i) => {

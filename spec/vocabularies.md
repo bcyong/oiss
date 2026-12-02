@@ -47,6 +47,22 @@ Status: `open` → `assigned` → `in_progress` → `done` → `verified`, with 
 
 Resolution outcomes: `duplicate`, `resolved_elsewhere`, `no_backroom_stock`, `no_longer_needed` for a cancelled task; `confirmed_loss`, `customer_paid`, `false_alarm` for a loss prevention review; and `other`.
 
+## Source kinds
+
+New in 0.3, for `provenance.sourceKind`: `shelf_robot`, `shelf_camera`, `shelf_label`, `associate_audit`, `people_counting`, `shopper_tracking`, `loss_prevention`, `vision_model`, `task_management`, `space_planning`, `item_master`, `price_file`, `point_of_sale`, `inventory`, `store_operations`, `integration`, `other`. Open: a reader treats a kind it doesn't know as `other`.
+
+## Annotations
+
+Kinds (new in 0.3): `second_look` (a source looked at the thing again, such as a vision model reading a fresh frame or the image a record cites), `review` (a person's or agent's view of a record) and `note`. Open: a reader treats a kind it doesn't know as `note`.
+
+## Reference records
+
+Price types (new in 0.3): `regular`, `promotion`, `clearance`, `member`. Open: a reader treats a type it doesn't know as `regular`.
+
+Feed states (new in 0.3): `ok` (covered what it should), `partial` (covered some), `down` (sent nothing). Open: a reader treats a state it doesn't know as `partial`.
+
+Weekdays: `monday` to `sunday`, for a StoreProfile's opening hours.
+
 ## Evidence redaction
 
 `none`, `people_blurred`, `people_masked`, `cropped_to_shelf`.

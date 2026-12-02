@@ -1,4 +1,4 @@
-/** OISS v0.2 record envelopes (CloudEvents 1.0, structured JSON). See spec/envelope.md. */
+/** OISS record envelopes (CloudEvents 1.0, structured JSON): v0.2, and v0.3 for the reference records new in it. See spec/envelope.md. */
 
 import { OISS_VERSION, type OissVersion, schemaBase } from "../../adapters/src/common.ts";
 
@@ -6,7 +6,7 @@ export { OISS_VERSION };
 export const SCHEMA_BASE = schemaBase(OISS_VERSION);
 export const SIM_VERSION = "0.1.0";
 
-export type RecordType = "StoreLayout" | "ShelfObservation" | "ZoneMetric" | "ShopperPath" | "Incident" | "Evidence" | "Task";
+export type RecordType = "StoreLayout" | "ShelfObservation" | "ZoneMetric" | "ShopperPath" | "Incident" | "Evidence" | "Task" | "Item" | "Price" | "StoreProfile" | "FeedStatus" | "SalesSummary" | "Inventory";
 export type PrivacyClass = "operational" | "aggregate" | "anonymous_path" | "restricted";
 
 const SCHEMA_FILE: Record<RecordType, string> = {
@@ -17,7 +17,16 @@ const SCHEMA_FILE: Record<RecordType, string> = {
   Incident: "incident.schema.json",
   Evidence: "evidence.schema.json",
   Task: "task.schema.json",
+  Item: "item.schema.json",
+  Price: "price.schema.json",
+  StoreProfile: "store-profile.schema.json",
+  FeedStatus: "feed-status.schema.json",
+  SalesSummary: "sales-summary.schema.json",
+  Inventory: "inventory.schema.json",
 };
+
+/** The record types new in OISS 0.3, which the simulator writes as 0.3 records. */
+const SINCE_0_3 = new Set<RecordType>(["Item", "Price", "StoreProfile", "FeedStatus", "SalesSummary", "Inventory"]);
 
 export interface OissRecord<D = Record<string, unknown>> {
   specversion: "1.0";
@@ -40,10 +49,13 @@ export interface Provenance {
   vendor?: string;
   model?: { name: string; version?: string };
   adapter?: { name: string; version: string };
+  /** What kind of source it is (OISS 0.3), such as shelf_robot or shelf_camera. */
+  sourceKind?: string;
   synthetic?: boolean;
 }
 
 export function record<D>(type: RecordType, fields: { id: string; source: string; time: string; subject: string; store: string; privacy: PrivacyClass; data: D }): OissRecord<D> {
+  const version: OissVersion = SINCE_0_3.has(type) ? "0.3" : OISS_VERSION;
   return {
     specversion: "1.0",
     id: fields.id,
@@ -51,9 +63,9 @@ export function record<D>(type: RecordType, fields: { id: string; source: string
     type: `oiss.${type}`,
     time: fields.time,
     subject: fields.subject,
-    dataschema: SCHEMA_BASE + SCHEMA_FILE[type],
+    dataschema: schemaBase(version) + SCHEMA_FILE[type],
     datacontenttype: "application/json",
-    oissversion: OISS_VERSION,
+    oissversion: version,
     oissstore: fields.store,
     oissprivacy: fields.privacy,
     data: fields.data,

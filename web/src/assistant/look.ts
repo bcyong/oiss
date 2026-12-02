@@ -1,12 +1,12 @@
-import type { EvidenceData, OissRecord, ShelfObservationData } from "../oiss.ts";
+import type { AnnotationData, EvidenceData, OissRecord } from "../oiss.ts";
 import type { SecondLookReply } from "./secondLookShared.ts";
 
 /**
  * A look an agent asks for while it answers: a vision model reads a picture of a shelf facing and says
  * whether it is out of stock, low or in stock, through the same server function as the second look at a
  * vendor disagreement. In the demo the page draws a fresh frame of the facing; in the Explorer the model
- * reads an image an Evidence record already points to. Either way the verdict comes back as a
- * ShelfObservation from a third source, which the answer cites like any other record.
+ * reads an image an Evidence record already points to. Either way the verdict comes back as an Annotation on
+ * the shelf read it checks, which the answer cites. It never changes the facing's status.
  *
  * This file imports nothing that draws, so the tools and the assistant's loop can use it anywhere.
  */
@@ -28,8 +28,8 @@ export type LookOutcome =
       target: LookTarget;
       ok: true;
       reply: SecondLookReply;
-      /** The verdict, as a ShelfObservation from the second look's source. */
-      observation: OissRecord<ShelfObservationData>;
+      /** The verdict, as an Annotation on the shelf read the look checks. */
+      annotation: OissRecord<AnnotationData>;
       /** The fresh frame, when one was taken; a look at existing evidence cites that evidence instead. */
       evidence?: OissRecord<EvidenceData>;
     }

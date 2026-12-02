@@ -1,6 +1,6 @@
-import { clockOf, SECOND_LOOK_EXTENSION, SECOND_LOOK_SOURCE_SUFFIX, taskAt, type Disagreement, type IndexedDay } from "./day.ts";
+import { clockOf, SECOND_LOOK_EXTENSION, sourceKindOf, taskAt, type Disagreement, type IndexedDay } from "./day.ts";
 import { observer, STATUS_LABEL } from "./describe.ts";
-import type { OissRecord, ShelfObservationData, ShelfStatus } from "./oiss.ts";
+import type { AnnotationData, OissRecord, ShelfStatus } from "./oiss.ts";
 
 /**
  * The second look's cross-check. A vision model reads only the frame, never what the other sources said, so
@@ -62,7 +62,7 @@ export function crossCheckFacing(day: IndexedDay, look: { facing: number; since:
     if (at > t) continue;
     if (at <= look.since) break;
     const r = v.statusObs[i]!;
-    if (r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX) || !r.data.status || look.lookedAgainAt.includes(r.id)) continue;
+    if (sourceKindOf(r) === "vision_model" || !r.data.status || look.lookedAgainAt.includes(r.id)) continue;
     checks.push({ record: r.id, type: "oiss.ShelfObservation", at: r.time, says: `read ${STATUS_LABEL[r.data.status].toLowerCase()}`, from: observer(r), agrees: r.data.status === status });
     break;
   }
@@ -71,8 +71,8 @@ export function crossCheckFacing(day: IndexedDay, look: { facing: number; since:
   return { verdict, checks };
 }
 
-/** The cross-check kept on a second look's record, if it has one. */
-export function crossCheckOf(r: OissRecord<ShelfObservationData>): CrossCheck | undefined {
+/** The cross-check kept on a second look's Annotation, if it has one. */
+export function crossCheckOf(r: OissRecord<AnnotationData>): CrossCheck | undefined {
   const data = r.data.extensions?.[SECOND_LOOK_EXTENSION]?.data as { crossCheck?: CrossCheck } | undefined;
   return data?.crossCheck;
 }

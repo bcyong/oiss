@@ -115,3 +115,15 @@ test("every external link the demo and schema browser draw opens in a new tab", 
     for (const [tag] of src.matchAll(/<a\b[^>]*href=\{?["'`]https?:[^>]*>/g)) assert.match(tag, /target="_blank" rel="noopener noreferrer"/, `${file}: ${tag}`);
   }
 });
+
+test("the changelog renders cleanly on the schema browser's Changes by version page", async () => {
+  const { renderMarkdown } = await import("../site/markdown.ts");
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
+  const html = renderMarkdown(source).html;
+  // Markdown the site's renderer doesn't handle, such as code inside bold or inside a link's text, would show as is.
+  assert.doesNotMatch(html, /\*\*|`/);
+  // One section per version in schemas/versions.json.
+  const versions = (JSON.parse(readFileSync(new URL("../../schemas/versions.json", import.meta.url), "utf8")) as { versions: { version: string }[] }).versions.map((v) => v.version);
+  for (const v of versions) assert.match(source, new RegExp(`^## ${v.replace(".", "\\.")}$`, "m"), v);
+});

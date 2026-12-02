@@ -14,6 +14,8 @@ export interface Provenance {
   vendor?: string;
   model?: { name: string; version?: string };
   adapter?: { name: string; version: string };
+  /** What kind of source it is (OISS 0.3), such as shelf_robot or shelf_camera. */
+  sourceKind?: string;
   synthetic?: boolean;
 }
 export interface Window {
@@ -172,6 +174,85 @@ export interface TaskData {
   resolution?: { outcome: TaskOutcome; note?: string; resolvedBy?: string; resolvedAt?: string };
 }
 
+/** A comment on records that already exist (OISS 0.3). It never changes the state of what they describe. */
+export interface AnnotationData {
+  provenance: Provenance;
+  /** The records it comments on; the first is its subject. */
+  about: string[];
+  kind: "second_look" | "review" | "note";
+  /** What the annotator found, in the vocabulary of the records it comments on. */
+  finding?: { status?: ShelfStatus };
+  agrees?: boolean;
+  note?: string;
+  confidence?: number;
+  evidence?: string[];
+  window?: Window;
+  location?: { zone?: string; fixture?: string; shelf?: string; facing?: string; camera?: string };
+  extensions?: Record<string, { schema?: string; data: unknown }>;
+}
+
+/** What a product is (OISS 0.3). subject is its GTIN. */
+export interface ItemData {
+  provenance: Provenance;
+  gtin: string;
+  name: string;
+  brand?: string;
+  size?: { value: number; unit: string };
+  department?: string;
+  category?: string;
+  gpcBrick?: string;
+  casePack?: number;
+  active: boolean;
+}
+
+/** A price in effect for one item over window (OISS 0.3). subject is the price's own id. */
+export interface PriceData {
+  provenance: Provenance;
+  window: Window;
+  gtin: string;
+  priceType: "regular" | "promotion" | "clearance" | "member";
+  amount: Money;
+  unitPrice?: { amount: Money; per: string };
+  promotion?: { id: string; name?: string };
+}
+
+/** How the store runs (OISS 0.3). subject is the store id. */
+export interface StoreProfileData {
+  provenance: Provenance;
+  hours: { day: string; open: string; close: string }[];
+  exceptions?: { date: string; closed?: boolean; open?: string; close?: string; note?: string }[];
+  teams?: { id: string; name: string; departments?: string[]; zones?: string[]; taskKinds?: TaskKind[] }[];
+  checkout?: { staffedLanes?: number; selfCheckoutStations?: number };
+  rules?: { id: string; description: string; metric: string; comparator: ">=" | ">" | "<=" | "<" | "="; threshold: number; unit?: string }[];
+}
+
+/** What one feed covered over window (OISS 0.3). subject is the feed's id. */
+export interface FeedStatusData {
+  provenance: Provenance;
+  window: Window;
+  state: "ok" | "partial" | "down";
+  recordTypes?: string[];
+  coverage?: { zones?: string[]; fixtures?: string[]; completeness?: number };
+  outages?: { start: string; end: string; reason?: string }[];
+}
+
+/** Units and sales for one item over window, aggregate only (OISS 0.3). subject is the GTIN. */
+export interface SalesSummaryData {
+  provenance: Provenance;
+  window: Window;
+  gtin: string;
+  units: number;
+  sales: Money;
+}
+
+/** Units on hand and on order for one item (OISS 0.3). subject is the GTIN. */
+export interface InventoryData {
+  provenance: Provenance;
+  gtin: string;
+  onHand: { salesFloor?: number; backroom: number };
+  onOrder?: { units: number; due?: string }[];
+}
+
 export type TaskOutcome = "duplicate" | "resolved_elsewhere" | "no_backroom_stock" | "no_longer_needed" | "confirmed_loss" | "customer_paid" | "false_alarm" | "other";
 
 /** The retailer's item master. Not an OISS record: OISS refers to items by GTIN. */
@@ -192,6 +273,37 @@ export interface DayRecords {
   incidents?: OissRecord<IncidentData>[];
   /** Store tasks and every status change to them. Days written before M4 have none. */
   tasks?: OissRecord<TaskData>[];
+  /** Comments on other records, such as second looks at a shelf read. Only OISS 0.3 and later has them. */
+  annotations?: OissRecord<AnnotationData>[];
+  /** Reference records, new in OISS 0.3: what the store is and how it runs. */
+  itemRecords?: OissRecord<ItemData>[];
+  prices?: OissRecord<PriceData>[];
+  storeProfiles?: OissRecord<StoreProfileData>[];
+  feedStatuses?: OissRecord<FeedStatusData>[];
+  salesSummaries?: OissRecord<SalesSummaryData>[];
+  inventory?: OissRecord<InventoryData>[];
+}
+
+/** Where each OISS record type other than StoreLayout goes in a day's records, in the spec's order. */
+export const RECORD_LISTS = {
+  "oiss.ShelfObservation": "shelfObservations",
+  "oiss.ZoneMetric": "zoneMetrics",
+  "oiss.ShopperPath": "shopperPaths",
+  "oiss.Incident": "incidents",
+  "oiss.Evidence": "evidence",
+  "oiss.Task": "tasks",
+  "oiss.Annotation": "annotations",
+  "oiss.Item": "itemRecords",
+  "oiss.Price": "prices",
+  "oiss.StoreProfile": "storeProfiles",
+  "oiss.FeedStatus": "feedStatuses",
+  "oiss.SalesSummary": "salesSummaries",
+  "oiss.Inventory": "inventory",
+} as const satisfies Record<string, Exclude<keyof DayRecords, "storeLayout">>;
+
+/** Every record of a day, the StoreLayout first, then each list in the spec's order. */
+export function allRecords(r: DayRecords): AnyRecord[] {
+  return [r.storeLayout, ...Object.values(RECORD_LISTS).flatMap((k) => (r[k] ?? []) as AnyRecord[])];
 }
 
 export type AnyRecord =
@@ -201,4 +313,11 @@ export type AnyRecord =
   | OissRecord<ShopperPathData>
   | OissRecord<EvidenceData>
   | OissRecord<IncidentData>
-  | OissRecord<TaskData>;
+  | OissRecord<TaskData>
+  | OissRecord<AnnotationData>
+  | OissRecord<ItemData>
+  | OissRecord<PriceData>
+  | OissRecord<StoreProfileData>
+  | OissRecord<FeedStatusData>
+  | OissRecord<SalesSummaryData>
+  | OissRecord<InventoryData>;

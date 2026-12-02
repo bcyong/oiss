@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CURRENT } from "./versions.ts";
+import { renderMarkdown } from "../site/markdown.ts";
+import changelog from "../../CHANGELOG.md?raw";
 
 // The schemas and examples are bundled from the repo at build time, so this page always matches the
 // schemas the validator checks.
@@ -25,7 +27,7 @@ type Schema = {
   pattern?: string;
 };
 
-const schemaFiles = import.meta.glob<Schema>("../../schemas/v0.2/*.schema.json", { eager: true, import: "default" });
+const schemaFiles = import.meta.glob<Schema>("../../schemas/v0.3/*.schema.json", { eager: true, import: "default" });
 const validFiles = import.meta.glob<unknown>("../../examples/valid/*.json", { eager: true, import: "default" });
 const invalidFiles = import.meta.glob<unknown>("../../examples/invalid/*.json", { eager: true, import: "default" });
 const invalidNotes = import.meta.glob<string>("../../examples/invalid/README.md", { eager: true, import: "default", query: "?raw" });
@@ -53,9 +55,37 @@ const RECORD_TYPES = [
   { slug: "incident", type: "Incident", about: "an incident", what: "A loss-prevention exception or safety incident, with a confidence, for a person to review." },
   { slug: "evidence", type: "Evidence", about: "an evidence item", what: "An image or clip reference, with its redaction, retention date and the roles that may view it." },
   { slug: "task", type: "Task", about: "a task", what: "A store task, such as replenish or fix a shelf tag, and its status." },
+  { slug: "item", type: "Item", about: "an item (its GTIN)", what: "What a product is: name, brand, size, the retailer's department and category, and whether it is sold now." },
+  { slug: "price", type: "Price", about: "a price", what: "A price in effect for one item over a window: regular, promotion, clearance or member." },
+  { slug: "store-profile", type: "StoreProfile", about: "the store", what: "How the store runs: opening hours, the teams tasks go to, checkout capacity and its operating rules." },
+  { slug: "feed-status", type: "FeedStatus", about: "a feed", what: "What one feed covered over an interval, how completely, and any outage." },
+  { slug: "sales-summary", type: "SalesSummary", about: "an item (its GTIN)", what: "Units sold and sales value for one item over an interval, aggregate only." },
+  { slug: "inventory", type: "Inventory", about: "an item (its GTIN)", what: "Units on hand on the sales floor and in the backroom, and on order." },
+  { slug: "annotation", type: "Annotation", about: "a record", privacy: "any, at least that of the records it comments on", what: "A comment on records that already exist, such as a second look at a shelf read or a review of an incident. It never changes the state of what they describe." },
 ] as const;
 
-const PAGES = [{ slug: "envelope", label: "Envelope" }, ...RECORD_TYPES.map((r) => ({ slug: r.slug, label: r.type })), { slug: "shared", label: "Shared definitions" }, { slug: "vocabularies", label: "Vocabularies" }];
+const PAGES = [{ slug: "envelope", label: "Envelope" }, ...RECORD_TYPES.map((r) => ({ slug: r.slug, label: r.type })), { slug: "shared", label: "Shared definitions" }, { slug: "vocabularies", label: "Vocabularies" }, { slug: "changes", label: "Changes by version" }];
+
+/**
+ * The changelog, rendered with the site's Markdown renderer. Its links are relative to the repository, so they
+ * point at GitHub: a file at its blob page, a folder at its tree page.
+ */
+function changesHtml(): string {
+  const repo = "https://github.com/bcyong/oiss";
+  const source = changelog.replace(/\]\((?![a-z]+:|#)([^)#]+)(#[^)]*)?\)/g, (_, path: string, hash = "") => `](${repo}/${/\.[a-z]+$/.test(path) ? "blob" : "tree"}/main/${path.replace(/^\.\//, "")}${hash})`);
+  return renderMarkdown(source).html;
+}
+
+function ChangesPage() {
+  return (
+    <>
+      <p className="eyebrow">Changelog</p>
+      <h1>Changes by version</h1>
+      <p className="lede">Every OISS version, newest first, and everything it changed: record types, fields, vocabularies, rules and schema files, with what producers and readers have to do to upgrade.</p>
+      <div className="spec-doc" dangerouslySetInnerHTML={{ __html: changesHtml() }} />
+    </>
+  );
+}
 
 const DEF_LABEL: Record<string, string> = {
   id: "id",
@@ -233,7 +263,7 @@ function RecordPage({ slug }: { slug: (typeof RECORD_TYPES)[number]["slug"] }) {
         <dt>subject</dt>
         <dd>{meta.about}</dd>
         <dt>Privacy class</dt>
-        <dd>{privacy.map(humanize).join(" or ")}</dd>
+        <dd>{privacy.length ? privacy.map(humanize).join(" or ") : ("privacy" in meta ? meta.privacy : "any")}</dd>
         <dt>Schema</dt>
         <dd>
           <a href={`https://github.com/bcyong/oiss/blob/main/schemas/v${CURRENT}/${slug}.schema.json`} target="_blank" rel="noopener noreferrer">{slug}.schema.json</a>
@@ -295,7 +325,7 @@ function EnvelopePage() {
               <td>
                 <a href={`#${r.slug}`}>{r.type}</a>
               </td>
-              <td>{(privacy.get(`oiss.${r.type}`) ?? []).map(humanize).join(" or ")}</td>
+              <td>{privacy.get(`oiss.${r.type}`)?.map(humanize).join(" or ") ?? ("privacy" in r ? r.privacy : "any")}</td>
             </tr>
           ))}
         </tbody>
@@ -386,6 +416,7 @@ export function SpecBrowser({ initialPage }: { initialPage?: string } = {}) {
           {record && <RecordPage key={record.slug} slug={record.slug} />}
           {page === "shared" && <SharedPage />}
           {page === "vocabularies" && <VocabPage />}
+          {page === "changes" && <ChangesPage />}
         </main>
       </div>
     </div>

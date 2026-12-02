@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/feed-status.schema.json",
+  "title": "OISS v0.3 FeedStatus data",
+  "description": "What one feed covered over window, and any outage, so a consumer can tell no problems from no data. The running counterpart of a feed manifest. subject is the feed's id, such as the source of its records.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "defs.schema.json#/$defs/common"
+    }
+  ],
+  "properties": {
+    "state": {
+      "$ref": "vocab.schema.json#/$defs/feedState"
+    },
+    "recordTypes": {
+      "type": "array",
+      "items": {
+        "$ref": "vocab.schema.json#/$defs/recordType"
+      },
+      "uniqueItems": true,
+      "description": "The record types the feed sends."
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "defs.schema.json#/$defs/id"
+          },
+          "uniqueItems": true,
+          "description": "Zones it covered."
+        },
+        "fixtures": {
+          "type": "array",
+          "items": {
+            "$ref": "defs.schema.json#/$defs/id"
+          },
+          "uniqueItems": true,
+          "description": "Fixtures it covered."
+        },
+        "completeness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How much of what it should cover it did, from 0 to 1."
+        }
+      },
+      "additionalProperties": false
+    },
+    "outages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "$ref": "defs.schema.json#/$defs/timestamp"
+          },
+          "end": {
+            "$ref": "defs.schema.json#/$defs/timestamp"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      },
+      "description": "When it sent nothing, within window."
+    }
+  },
+  "required": [
+    "provenance",
+    "window",
+    "state"
+  ],
+  "unevaluatedProperties": false
+}

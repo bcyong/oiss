@@ -1,0 +1,30 @@
+{
+  "specversion": "1.0",
+  "id": "inv-0001",
+  "source": "urn:oiss:demo-001:inventory",
+  "type": "oiss.Inventory",
+  "time": "2026-11-25T15:00:00-08:00",
+  "subject": "02000000001029",
+  "dataschema": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/inventory.schema.json",
+  "datacontenttype": "application/json",
+  "oissversion": "0.3",
+  "oissstore": "demo-001",
+  "oissprivacy": "operational",
+  "data": {
+    "provenance": {
+      "system": "Demo Grocery inventory",
+      "synthetic": true
+    },
+    "gtin": "02000000001029",
+    "onHand": {
+      "salesFloor": 4,
+      "backroom": 0
+    },
+    "onOrder": [
+      {
+        "units": 24,
+        "due": "2026-11-26T06:00:00-08:00"
+      }
+    ]
+  }
+}

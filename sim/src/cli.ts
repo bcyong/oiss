@@ -15,6 +15,10 @@
  *   incidents.jsonl           Incident records: loss prevention alerts, through the mock-lp-alerts adapter
  *   tasks.jsonl               Task records from the store's own task management: each task's status
  *                             changes, raised from the records above and verified by later ones
+ *   items.jsonl, prices.jsonl, store-profile.json, feed-status.jsonl, sales-summaries.jsonl, inventory.jsonl
+ *                             OISS 0.3 reference records: what each item is and costs, how the store
+ *                             runs, what the robot and people counting covered, what sold, and what
+ *                             is in the backroom (see reference.ts)
  *   vendor/                   each mock vendor's own export, before its adapter (not OISS):
  *     mock-vendor-a-shelf-scans.ndjson  the shelf-scanning robot's missions, one per line
  *     mock-vendor-b-lp-alerts.ndjson    the loss prevention alerts
@@ -59,6 +63,13 @@ const files: Record<string, { text: string; records?: number }> = {
   "evidence.jsonl": { text: jsonl(day.records.evidence), records: day.records.evidence.length },
   "incidents.jsonl": { text: jsonl(day.records.incidents), records: day.records.incidents.length },
   "tasks.jsonl": { text: jsonl(day.records.tasks), records: day.records.tasks.length },
+  // Reference records, new in OISS 0.3.
+  "items.jsonl": { text: jsonl(day.records.itemRecords), records: day.records.itemRecords.length },
+  "prices.jsonl": { text: jsonl(day.records.prices), records: day.records.prices.length },
+  "store-profile.json": { text: JSON.stringify(day.records.storeProfiles[0], null, 2) + "\n", records: 1 },
+  "feed-status.jsonl": { text: jsonl(day.records.feedStatuses), records: day.records.feedStatuses.length },
+  "sales-summaries.jsonl": { text: jsonl(day.records.salesSummaries), records: day.records.salesSummaries.length },
+  "inventory.jsonl": { text: jsonl(day.records.inventory), records: day.records.inventory.length },
   "vendor/mock-vendor-a-shelf-scans.ndjson": { text: jsonl(day.vendorExports.mockShelfScans) },
   "vendor/mock-vendor-b-lp-alerts.ndjson": { text: jsonl(day.vendorExports.mockLpAlerts) },
   "vendor/mock-vendor-c-traffic.csv": { text: day.vendorExports.mockTrafficCsv },

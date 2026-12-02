@@ -4,9 +4,9 @@
  */
 
 /** The OISS version these adapters write, unless an adapter says otherwise. */
-export const OISS_VERSION = "0.2";
+export const OISS_VERSION = "0.3";
 /** OISS versions an adapter can write. */
-export type OissVersion = "0.1" | "0.2";
+export type OissVersion = "0.1" | "0.2" | "0.3";
 
 /** Where a version's schemas are published: its git tag, never a branch, so they can't change. See schemas/versions.json. */
 export const schemaBase = (version: OissVersion) => `https://raw.githubusercontent.com/bcyong/oiss/v${version}/schemas/v${version}/`;

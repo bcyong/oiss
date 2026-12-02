@@ -1,6 +1,7 @@
-import { clock, lastAtOrBefore, SECOND_LOOK_SOURCE_SUFFIX, secondsOf, type IndexedDay } from "../day.ts";
+import { clock, itemAt, lastAtOrBefore, secondsOf, type IndexedDay } from "../day.ts";
 import { TASK_KIND, typeName } from "../describe.ts";
-import type { AnyRecord, EvidenceData, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind, ZoneMetricData } from "../oiss.ts";
+import { feedsAt, inventoryAt, soldBy } from "../reference.ts";
+import { RECORD_LISTS, type AnyRecord, type EvidenceData, type IncidentData, type ItemData, type OissRecord, type ShelfObservationData, type TaskData, type TaskKind, type ZoneMetricData } from "../oiss.ts";
 import { MAX_LOOKS, type LookTarget } from "./look.ts";
 import { visionModelName } from "./secondLookShared.ts";
 import { getRecord, type Proposal, type ToolArgs, type ToolContext, type ToolResult } from "./tools.ts";
@@ -12,7 +13,7 @@ import { getRecord, type Proposal, type ToolArgs, type ToolContext, type ToolRes
  * other stores. A figure the records don't give is reported as not given, never as zero.
  */
 
-const TYPES = ["StoreLayout", "ShelfObservation", "ZoneMetric", "ShopperPath", "Incident", "Evidence", "Task"];
+const TYPES = ["StoreLayout", ...Object.keys(RECORD_LISTS).map((t) => t.replace(/^oiss\./, ""))];
 /** The Task kinds the spec's vocabulary lists. */
 export const SPEC_TASK_KINDS: TaskKind[] = ["replenish", "recover", "fix_shelf_tag", "go_back", "open_lane", "review_exception", "cleanup", "other"];
 const OPEN_TASK = new Set(["open", "assigned", "in_progress"]);
@@ -67,6 +68,10 @@ function row(day: IndexedDay, r: AnyRecord): Record<string, unknown> {
     case "oiss.Evidence": {
       const d = r.data as { mediaType?: string; uri?: string };
       return { ...base, mediaType: d.mediaType, uri: d.uri };
+    }
+    case "oiss.Annotation": {
+      const d = r.data as { about?: string[]; kind?: string; finding?: { status?: string }; agrees?: boolean; note?: string };
+      return { ...base, about: d.about, kind: d.kind, found: d.finding?.status, agrees: d.agrees, note: d.note };
     }
     case "oiss.ShopperPath":
       // An anonymous path: where it was, never its points.
@@ -169,7 +174,7 @@ function latestState(day: IndexedDay, t: number, a: ToolArgs): ToolResult {
       facingsRead: latest.size,
       facingsNeverRead: facingsInLayout ? Math.max(0, facingsInLayout - latest.size) : undefined,
       byStatus: countBy(list, (r) => r.data.status),
-      rows: shown.slice(0, n).map((r) => ({ ...row(day, r), item: day.items.get(day.facings[day.facingById.get(r.data.location.facing) ?? -1]?.facing.gtin ?? "")?.name })),
+      rows: shown.slice(0, n).map((r) => ({ ...row(day, r), item: itemAt(day, day.facings[day.facingById.get(r.data.location.facing) ?? -1]?.facing.gtin ?? "", t)?.name })),
       note: "Each facing's latest ShelfObservation that reports a status. A facing never read has no status: unknown, not in stock.",
     };
   }
@@ -323,11 +328,10 @@ function notLookable(day: IndexedDay, ev: OissRecord<EvidenceData>): string | un
   return undefined;
 }
 
-const isLook = (r: AnyRecord) => r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX);
 
 /**
  * What look_at_evidence looks at: the image of the Evidence record named, or the one the ShelfObservation named
- * cites; with no id, the images behind the latest out-of-stock and low-stock reads, newest first.
+ * cites; with no id, the images behind the latest out-of-stock reads, then low-stock ones, newest first.
  */
 export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs): { targets: LookTarget[]; refused: { id: string; reason: string }[] } {
   const id = str(args.id);
@@ -342,7 +346,7 @@ export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs):
       const why = notLookable(day, ev);
       if (why) return { targets: [], refused: [{ id, reason: why }] };
       // The latest read that cites this image, which the look checks.
-      const cites = arrived(day, t).filter((x): x is OissRecord<ShelfObservationData> => x.type === "oiss.ShelfObservation" && !isLook(x) && !!(x as OissRecord<ShelfObservationData>).data.evidence?.includes(id)).at(-1);
+      const cites = arrived(day, t).filter((x): x is OissRecord<ShelfObservationData> => x.type === "oiss.ShelfObservation" && !!(x as OissRecord<ShelfObservationData>).data.evidence?.includes(id)).at(-1);
       return { targets: [{ facing: ev.data.location.facing!, evidence: id, ...(cites ? { record: cites.id } : {}) }], refused };
     }
     if (r!.type === "oiss.ShelfObservation") {
@@ -353,15 +357,16 @@ export function evidenceLookTargets(day: IndexedDay, t: number, args: ToolArgs):
     }
     return { targets: [], refused: [{ id, reason: `It is a ${typeName(r!.type)}; give an Evidence or ShelfObservation id.` }] };
   }
-  const found: { at: number; target: LookTarget }[] = [];
+  const found: { at: number; out: boolean; target: LookTarget }[] = [];
   for (const v of day.facings) {
     const i = lastAtOrBefore(v.statusTimes, t);
     const obs = i < 0 ? undefined : v.statusObs[i];
-    if (!obs || isLook(obs) || (obs.data.status !== "out_of_stock" && obs.data.status !== "low_stock")) continue;
+    if (!obs || (obs.data.status !== "out_of_stock" && obs.data.status !== "low_stock")) continue;
     const ev = imageOf(obs);
-    if (ev) found.push({ at: v.statusTimes[i]!, target: { facing: v.facing.id, evidence: ev.id, record: obs.id } });
+    if (ev) found.push({ at: v.statusTimes[i]!, out: obs.data.status === "out_of_stock", target: { facing: v.facing.id, evidence: ev.id, record: obs.id } });
   }
-  return { targets: found.sort((a, b) => b.at - a.at).slice(0, MAX_LOOKS).map((f) => f.target), refused };
+  // Out of stock first, then low stock, each newest first.
+  return { targets: found.sort((a, b) => Number(b.out) - Number(a.out) || b.at - a.at).slice(0, MAX_LOOKS).map((f) => f.target), refused };
 }
 
 /** What each look at an image saw, beside the record that cited the image. */
@@ -377,7 +382,7 @@ function lookAtEvidence(day: IndexedDay, ctx: ToolContext): ToolResult {
       recordChecked: read && { id: read.id, time: clock(secondsOf(day, read.time)), source: read.data.provenance.system, status: read.data.status },
     };
     if (!o.ok) return { ...base, look: "failed", why: o.error };
-    return { ...base, look: { id: o.observation.id, model: visionModelName(o.reply.model), status: o.reply.status, confidence: o.reply.confidence, reason: o.reply.reason, agreesWithRecord: read?.data.status ? read.data.status === o.reply.status : undefined } };
+    return { ...base, look: { id: o.annotation.id, model: visionModelName(o.reply.model), status: o.reply.status, confidence: o.reply.confidence, reason: o.reply.reason, agreesWithRecord: read?.data.status ? read.data.status === o.reply.status : undefined } };
   });
   const taken = run.outcomes.filter((o) => o.ok).length;
   const differ = looks.filter((l) => typeof l.look === "object" && l.look.agreesWithRecord === false).length;
@@ -386,8 +391,58 @@ function lookAtEvidence(day: IndexedDay, ctx: ToolContext): ToolResult {
     answer: nothing ?? [taken ? `A vision model read ${taken} image${taken === 1 ? "" : "s"} again; ${differ ? `${differ} ${differ === 1 ? "doesn't" : "don't"} match the record that cited ${differ === 1 ? "it" : "them"}` : "each matches the record that cited it"}.` : "No image could be read.", run.skipped.length ? `${run.skipped.length} more left out: a question takes at most ${MAX_LOOKS} looks.` : ""].filter(Boolean).join(" "),
     looks,
     refused: run.refused.length ? run.refused : undefined,
-    note: "look.id is the new ShelfObservation the look added, which cites the same Evidence. It is one more read of the same image, not proof: when it doesn't match, a person should check the image.",
+    note: "look.id is the Annotation the look added on the record it checked, which cites the same Evidence and leaves that record standing. It is one more read of the same image, not proof: when it doesn't match, a person should check the image.",
   };
+}
+
+/** The store's reference records as of t: its StoreProfile, items with price, stock and sales, or feed coverage. */
+function storeReference(day: IndexedDay, t: number, a: ToolArgs): ToolResult {
+  const of = str(a.of);
+  const tMs = day.midnightMs + t * 1000;
+  const has = (r: AnyRecord) => secondsOf(day, r.time) <= t;
+  const r = day.files.records;
+  if (of === "store") {
+    const profile = [...(r.storeProfiles ?? [])].filter(has).at(-1);
+    if (!profile) return { answer: "The records include no StoreProfile, so they don't give the store's hours, teams, lanes or rules." };
+    const d = profile.data;
+    return { record: profile.id, hours: d.hours, exceptions: d.exceptions, teams: d.teams, checkout: d.checkout, rules: d.rules };
+  }
+  if (of === "feeds") {
+    const feeds = feedsAt(r.feedStatuses, tMs);
+    if (!feeds.length) return { answer: "The records include no FeedStatus, so they don't say what each feed covered: no reads from a place may mean no problems or no data." };
+    return { feeds: feeds.map((f) => ({ record: f.id, feed: f.subject, system: f.data.provenance.system, state: f.data.state, window: `${clock(secondsOf(day, f.data.window.start))} to ${clock(secondsOf(day, f.data.window.end))}`, coverage: f.data.coverage, outages: f.data.outages })) };
+  }
+  if (of === "item") {
+    const q = str(a.query).toLowerCase();
+    if (!q) return { error: "Give part of an item name, or a GTIN." };
+    const items = [...(r.itemRecords ?? [])].filter(has);
+    if (!items.length) return { answer: "The records include no Item records, so they don't say what items are or cost." };
+    const latest = new Map<string, OissRecord<ItemData>>();
+    for (const i of items) latest.set(i.data.gtin, i);
+    const words = q.split(/\s+/).filter(Boolean);
+    const found = [...latest.values()].filter((i) => i.data.gtin === q || words.every((w) => i.data.name.toLowerCase().includes(w)));
+    const prices = (r.prices ?? []).filter(has);
+    return {
+      total: found.length,
+      items: found.slice(0, limitOf(a.limit, 5)).map((i) => {
+        const inEffect = prices.filter((p) => p.data.gtin === i.data.gtin && Date.parse(p.data.window.start) <= tMs && Date.parse(p.data.window.end) >= tMs);
+        const inv = inventoryAt(day.inventory, i.data.gtin, tMs);
+        const sold = soldBy(day.sales, i.data.gtin, tMs);
+        return {
+          record: i.id,
+          gtin: i.data.gtin,
+          name: i.data.name,
+          department: i.data.department,
+          category: i.data.category,
+          active: i.data.active,
+          prices: inEffect.map((p) => ({ record: p.id, type: p.data.priceType, amount: p.data.amount, promotion: p.data.promotion?.name })),
+          inventory: inv && { record: inv.id, at: clock(secondsOf(day, inv.time)), backroom: inv.data.onHand.backroom, onOrder: inv.data.onOrder },
+          sold: sold.records.length ? { units: sold.units, through: sold.through && clock(secondsOf(day, sold.through)) } : undefined,
+        };
+      }),
+    };
+  }
+  return { error: "of must be store, item or feeds." };
 }
 
 /** Runs one of the records agent's tools. */
@@ -409,6 +464,8 @@ export function runRecordTool(day: IndexedDay, t: number, name: string, args: To
       return taskHistory(day, t, args);
     case "look_at_evidence":
       return lookAtEvidence(day, ctx);
+    case "store_reference":
+      return storeReference(day, t, args);
     case "propose_task":
       return proposeGenericTask(day, t, args);
     default:

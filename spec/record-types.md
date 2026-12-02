@@ -1,6 +1,6 @@
-# Record types (v0.2)
+# Record types (v0.3)
 
-Each record type has its own schema for `data` in [`schemas/v0.2`](../schemas/v0.2), and a valid and an invalid example in [`examples`](../examples). Organizations may also define their own record types for data none of these cover; see [extensions.md](extensions.md#vendor-record-types).
+Each record type has its own schema for `data` in [`schemas/v0.3`](../schemas/v0.3), and a valid and an invalid example in [`examples`](../examples). Organizations may also define their own record types for data none of these cover; see [extensions.md](extensions.md#vendor-record-types).
 
 | Record | About (`subject`) | What it says | Typical sources | Privacy floor |
 | --- | --- | --- | --- | --- |
@@ -11,6 +11,13 @@ Each record type has its own schema for `data` in [`schemas/v0.2`](../schemas/v0
 | Incident | an incident | A loss-prevention exception or safety incident, with a confidence | Loss-prevention and front-end vision, safety detection | restricted |
 | Evidence | an evidence item | A clip or image reference, with redaction, retention date and access roles | Any vendor | restricted |
 | Task | a task | A store task, such as replenish, recover or fix a shelf tag, and its status | Task management, agents | operational |
+| Annotation | a record | A comment on records that already exist: a second look, a review or a note, and whether it agrees with them | Vision models, agents, people | that of the records it comments on |
+| Item | an item (its GTIN) | What a product is: name, brand, size, the retailer's department and category, GS1 classification, case pack, and whether it is sold now | Item master, product information management, GS1 GDSN | operational |
+| Price | a price | A price in effect for one item over a window: regular, promotion, clearance or member, its amount and unit price, and its promotion | Price file, promotions system, POS | operational |
+| StoreProfile | the store | How the store runs: opening hours and exceptions, the teams tasks go to and what each covers, checkout capacity, and its operating rules as named thresholds | Store operations and workforce systems | operational |
+| FeedStatus | a feed | What one feed covered over an interval, how completely, and any outage | Each vendor's system, or the retailer's integration layer | operational |
+| SalesSummary | an item (its GTIN) | Units sold and sales value over an interval, aggregated | POS | aggregate |
+| Inventory | an item (its GTIN) | Units on hand on the sales floor and in the backroom, and on order with when each is due | Inventory and replenishment systems | operational |
 
 ## Rules worth calling out
 
@@ -20,3 +27,18 @@ Each record type has its own schema for `data` in [`schemas/v0.2`](../schemas/v0
 - **Incident** is a signal, not an accusation. Its `status` starts at `open`, and only a person moves it to `confirmed` or `dismissed`.
 - **Evidence** points to media held in an evidence store. It MUST give a `redaction` level, a `retainUntil` date and the `accessRoles` that may view it, such as asset protection or the store manager.
 - **Task** status changes are new records with the same `subject`. A task with `verification.required` closes at `verified`, and a `verified` task MUST name the record that showed the fix in `verification.verifiedBy`, such as the next shelf scan. A task MAY carry a `resolution` saying how it ended: an `outcome`, an optional `note`, who resolved it (`resolvedBy`) and when (`resolvedAt`). A cancelled task gives the reason, such as `no_backroom_stock`. A loss prevention review task gives the disposition, such as `confirmed_loss`, `customer_paid` or `false_alarm`. The vendor's Incident stays as the vendor sent it; a consumer reads the store's finding from the review task whose `basedOn` names the Incident.
+- **Annotation** is a comment on records that already exist, never a new fact about what they describe. Its `subject` is the id of the record it comments on, which is also the first id in `about`; `about` may name more, such as the two reads a second look settles. It gives its `kind` (`second_look`, `review` or `note`), and MAY give a `finding` in the vocabulary of the records it comments on, such as the shelf `status` a vision model saw, whether it `agrees` with them, a short `note`, a `confidence` and the `evidence` it looked at. It MAY copy their `location`, so a consumer can find annotations by place.
+  - An Annotation MUST NOT change the state of anything. A consumer MUST NOT read it as a new observation of a facing, a new status of an incident or a new state of a task: the facing, incident or task keeps the state its own records give it, and the newest-record rule in [versioning.md](versioning.md) doesn't apply to it. A consumer shows it beside the records it is about. Only a new record of their own type, from a source that sees the thing or a person through a Task, changes that state.
+  - Its privacy class MUST be at least that of every record it comments on, so a comment never shows more than the record does.
+  - A second look that takes a fresh picture also sends that picture as an Evidence record, which the Annotation names in `evidence`.
+
+### Reference records
+
+New in 0.3, these six say what a store is and how it runs, so an agent can answer from data rather than from conventions written into its code. Each is per store, like every other record: a chain or price zone sends each store its own copy. Each change is a new record with the same `subject`, and the newest describes the current state.
+
+- **Item** is a store-facing slice of the retailer's item master or GS1 GDSN, not a replacement for them. Its `subject` and `gtin` are the item's GTIN. It needs a `name` and whether it is `active`; `department` and `category` are the retailer's own hierarchy, since that is how its teams are organized, and `gpcBrick` is the GS1 Global Product Classification brick.
+- **Price** is what the store means to charge, which a shelf tag or a source's `systemPrice` is checked against. Its `subject` is the price's own id, since an item can have a regular and a promotion price in effect at once. It gives the `gtin`, the `priceType`, the `amount`, and the `window` it is in effect; a promotion price MAY name its `promotion`. A ShelfObservation keeps its `tagPrice` and `systemPrice` as its source saw them.
+- **StoreProfile** turns the store's conventions into data. Its `subject` is the store id, the same as `oissstore`. It needs regular `hours`, one entry per day open (a day not listed is closed), and MAY give `exceptions` by date, `teams`, `checkout` capacity and `rules`. A team's `id` is the value a Task's `assignedTo` uses for it, with the departments, zones and task kinds it covers. Teams are never named people. A rule has an `id`, a `description` an agent can quote, the `metric` it reads, a `comparator` and a `threshold`, such as open another lane when `avgWaitSeconds` `>=` `180`.
+- **FeedStatus** is the running counterpart of a [feed manifest](feeds.md). Its `subject` is the feed's id, such as the `source` of its records. For its `window` it gives a `state` (`ok`, `partial` or `down`), and MAY give the `recordTypes` it sends, the zones and fixtures it covered with a `completeness` from 0 to 1, and any `outages`. A consumer that finds no records from a part of the store reads FeedStatus before saying nothing happened there.
+- **SalesSummary** is aggregate only: units sold and sales value for one item over its `window`, net of returns. No transactions, baskets or shoppers; the transaction log stays in the POS. Its `subject` and `gtin` are the item's GTIN.
+- **Inventory** gives units `onHand` in the `backroom` and, optionally, on the `salesFloor` as the inventory system counts them, and any `onOrder` with when each is due, as of the record's `time`. Its `subject` and `gtin` are the item's GTIN. What is really on the shelf still comes from ShelfObservations.

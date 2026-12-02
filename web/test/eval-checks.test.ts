@@ -35,6 +35,8 @@ test("an answer may not give a cause the records don't", () => {
 test("team names must come from the tool results", () => {
   assert.deepEqual(unknownTeams("The Price integrity team has the fix task.", tools), []);
   assert.deepEqual(unknownTeams("Ask the pricing team, or the store team.", tools), ["pricing team"]);
+  // A breakdown "by team" names no team.
+  assert.deepEqual(unknownTeams("Cancelled for no backroom stock, by team: Price integrity 2.", tools), []);
 });
 
 test("roles, systems and vendors must come from the tool results or the question", () => {
@@ -48,6 +50,8 @@ test("roles, systems and vendors must come from the tool results or the question
 
 test("only record ids go in citation brackets", () => {
   assert.deepEqual(nonRecordCitations("Two are open [inc-20261117-000004, task-20261117-000010-v2]."), []);
+  // A look an agent took is a record too.
+  assert.deepEqual(nonRecordCitations("Still empty [so-20261117-005187][so-20261117-look-004]."), []);
   assert.deepEqual(nonRecordCitations("Three exceptions [checkout_incidents]; see [the guide](https://example.com)."), ["[checkout_incidents]"]);
 });
 

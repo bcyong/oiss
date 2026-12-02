@@ -34,7 +34,7 @@ Structured fields that every record may carry sit inside `data`:
 
 | Field | Meaning |
 | --- | --- |
-| `provenance` | Required. The data source: the producing `system`, and optionally its `vendor`, `model` (name and version), the `adapter` that mapped it into OISS, and `synthetic: true` for simulated data. |
+| `provenance` | Required. The data source: the producing `system`, and optionally its `vendor`, `model` (name and version), the `adapter` that mapped it into OISS, its `sourceKind` (new in 0.3: what kind of source it is, such as `shelf_robot`, `shelf_camera` or `shelf_label`, from the [vocabulary](vocabularies.md#source-kinds)), and `synthetic: true` for simulated data. A consumer that compares sources, such as a robot's read against a shelf camera's, tells them apart by `sourceKind`, never by their names. |
 | `window` | The time span the observation covers (`start`, `end`). `start` MUST NOT be after `end`. |
 | `location` | Where the record applies, as StoreLayout ids (`zone`, `fixture`, `shelf`, `facing`, `camera`) and an optional floor-plan `point`. |
 | `confidence` | From 0 to 1: how sure the producer is. |

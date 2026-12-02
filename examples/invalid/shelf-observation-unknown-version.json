@@ -7,7 +7,7 @@
   "subject": "A07-L-S3-F05",
   "dataschema": "https://raw.githubusercontent.com/bcyong/oiss/v0.2/schemas/v0.2/shelf-observation.schema.json",
   "datacontenttype": "application/json",
-  "oissversion": "0.3",
+  "oissversion": "0.4",
   "oissstore": "demo-001",
   "oissprivacy": "operational",
   "data": {

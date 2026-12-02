@@ -1,5 +1,5 @@
 {
-  "oissversion": "0.2",
+  "oissversion": "0.3",
   "system": "Mock shelf-scanning robot",
   "vendor": "Vendor A",
   "source": "urn:oiss:demo-001:mock-vendor-a",

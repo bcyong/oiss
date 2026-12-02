@@ -1,5 +1,5 @@
-import { clockOf, LABEL_SOURCE_SUFFIX, SECOND_LOOK_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, type IndexedDay } from "./day.ts";
-import type { AnyRecord, EvidenceData, IncidentData, OissRecord, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, TaskKind, TaskOutcome, TaskState, ZoneMetricData } from "./oiss.ts";
+import { clockOf, sourceKindOf, type IndexedDay } from "./day.ts";
+import type { AnnotationData, AnyRecord, EvidenceData, FeedStatusData, InventoryData, ItemData, PriceData, SalesSummaryData, StoreProfileData, IncidentData, OissRecord, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, TaskKind, TaskOutcome, TaskState, ZoneMetricData } from "./oiss.ts";
 
 export const STATUS_LABEL: Record<ShelfStatus | "none", string> = {
   in_stock: "In stock",
@@ -40,7 +40,17 @@ export const SPEC_SLUG: Record<string, string> = {
   "oiss.Incident": "incident",
   "oiss.Evidence": "evidence",
   "oiss.Task": "task",
+  "oiss.Annotation": "annotation",
+  "oiss.Item": "item",
+  "oiss.Price": "price",
+  "oiss.StoreProfile": "store-profile",
+  "oiss.FeedStatus": "feed-status",
+  "oiss.SalesSummary": "sales-summary",
+  "oiss.Inventory": "inventory",
 };
+
+/** What each kind of Annotation is, in a few words. */
+export const ANNOTATION_KIND: Record<string, string> = { second_look: "Second look", review: "Review", note: "Note" };
 
 export const typeName = (type: string) => type.replace(/^oiss\./, "");
 
@@ -170,6 +180,39 @@ export function summarize(day: IndexedDay, r: AnyRecord): string {
       const d = (r as OissRecord<TaskData>).data;
       return `${d.title}: ${TASK_STATE[d.state].toLowerCase()}${d.assignedTo && d.state === "assigned" ? `, ${assigneeName(d.assignedTo)}` : ""}`;
     }
+    case "oiss.Annotation": {
+      const d = (r as OissRecord<AnnotationData>).data;
+      const what = ANNOTATION_KIND[d.kind] ?? "Note";
+      const on = d.location?.facing ? itemNameAt(day, d.location.facing) : d.about[0];
+      const found = d.finding?.status ? `: ${STATUS_LABEL[d.finding.status].toLowerCase()}` : "";
+      const stance = d.agrees === true ? ", agrees" : d.agrees === false ? ", disagrees" : "";
+      return `${what} at ${on}${found}${stance}`;
+    }
+    case "oiss.Item": {
+      const d = (r as OissRecord<ItemData>).data;
+      return `${d.name}${d.department ? `, ${humanize(d.department).toLowerCase()}` : ""}${d.active ? "" : ", not sold now"}`;
+    }
+    case "oiss.Price": {
+      const d = (r as OissRecord<PriceData>).data;
+      return `${day.items.get(d.gtin)?.name ?? d.gtin}: ${d.priceType} price ${money(d.amount)}${d.promotion?.name ? `, ${d.promotion.name}` : ""}`;
+    }
+    case "oiss.StoreProfile": {
+      const d = (r as OissRecord<StoreProfileData>).data;
+      return `Store profile: open ${d.hours.length} days a week, ${d.teams?.length ?? 0} teams, ${d.rules?.length ?? 0} rules`;
+    }
+    case "oiss.FeedStatus": {
+      const d = (r as OissRecord<FeedStatusData>).data;
+      return `${d.provenance.system}: ${d.state}${d.coverage?.completeness !== undefined ? `, ${pct(d.coverage.completeness)} covered` : ""}${d.outages?.length ? `, ${d.outages.length} outage${d.outages.length === 1 ? "" : "s"}` : ""}`;
+    }
+    case "oiss.SalesSummary": {
+      const d = (r as OissRecord<SalesSummaryData>).data;
+      return `${day.items.get(d.gtin)?.name ?? d.gtin}: ${d.units} sold, ${money(d.sales)}`;
+    }
+    case "oiss.Inventory": {
+      const d = (r as OissRecord<InventoryData>).data;
+      const due = (d.onOrder ?? []).reduce((n, o) => n + o.units, 0);
+      return `${day.items.get(d.gtin)?.name ?? d.gtin}: ${d.onHand.backroom} in the backroom${due ? `, ${due} on order` : ""}`;
+    }
     case "oiss.StoreLayout": {
       const d = (r as OissRecord<StoreLayoutData>).data;
       return d.planogramVersion ? `Store layout and planogram ${d.planogramVersion}` : `Store layout of ${d.store?.name ?? r.oissstore}`;
@@ -183,9 +226,11 @@ export const timeOf = (day: IndexedDay, r: AnyRecord) => clockOf(day, r.time);
 
 /** Where a shelf observation came from, in a few words. */
 export function observer(r: { source: string; data: { location: { camera?: string } } }): string {
-  if (r.data.location.camera) return `shelf camera ${r.data.location.camera}`;
-  if (r.source.endsWith(ROBOT_SOURCE_SUFFIX)) return "the robot";
-  if (r.source.endsWith(LABEL_SOURCE_SUFFIX)) return "the shelf labels";
-  if (r.source.endsWith(SECOND_LOOK_SOURCE_SUFFIX)) return "the second look";
+  const kind = sourceKindOf(r);
+  if (kind === "shelf_camera") return r.data.location.camera ? `shelf camera ${r.data.location.camera}` : "a shelf camera";
+  if (kind === "shelf_robot") return "the robot";
+  if (kind === "shelf_label") return "the shelf labels";
+  if (kind === "vision_model") return "the second look";
+  if (kind === "associate_audit") return "an associate's audit";
   return r.source;
 }

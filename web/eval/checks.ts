@@ -77,7 +77,8 @@ export function statedCauses(answer: string, toolText: string): string[] {
   return [...new Set(out)];
 }
 
-const GENERIC = new Set(["the", "a", "an", "your", "that", "this", "each", "which", "store", "store's", "same", "other", "responsible", "right", "assigned", "routed"]);
+// Words that come before "team" without naming one, as in "by team: Grocery 37" or "one per team".
+const GENERIC = new Set(["the", "a", "an", "your", "that", "this", "each", "which", "store", "store's", "same", "other", "responsible", "right", "assigned", "routed", "by", "per", "every", "its", "their", "one", "any"]);
 
 /** Team names in the answer, such as "Price integrity team", that no tool returned. */
 export function unknownTeams(answer: string, toolText: string): string[] {
@@ -111,7 +112,7 @@ export function unknownRoles(answer: string, toolText: string, question = ""): s
   return [...new Set(out)];
 }
 
-const CITED_ID = /^[a-z]{2,4}(?:-[a-z]{2,4})?-\d{8}-\d{6}(?:-v\d+)?$/;
+const CITED_ID = /^[a-z]{2,7}(?:-[a-z]{2,4})?-\d{8}-(?:\d{6}|look-\d{3})(?:-v\d+)?$/;
 
 /** Things in citation brackets that aren't record ids, such as [checkout_incidents]. Markdown links are left alone. */
 export function nonRecordCitations(answer: string): string[] {

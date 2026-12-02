@@ -30,16 +30,20 @@ function bare(): ReturnType<typeof indexDay> {
   return indexDay({ ...golden, itemMaster: { store: golden.store, note: "", items: [] }, records: { storeLayout: layout, shelfObservations: [], zoneMetrics, shopperPaths: [], evidence: [], incidents: [], tasks: [] } });
 }
 
-test("the records agent knows OISS, not this store: no conventions in its prompt, and the router never offers it", () => {
+test("the records agent knows OISS, not this store: no conventions in its prompt, and the router offers it for questions about the records", () => {
   const prompt = recordsPrompt("Store 42", "1:00 PM on 2026-11-17");
   assert.equal(agentPrompt("records", "Store 42", "1:00 PM on 2026-11-17"), prompt);
   // Nothing about this store or the demo's conventions: it names the kinds of thing it may not assume, never one of them.
   for (const word of [/grocery/i, /\bdairy\b/i, /robot/i, /shelf label|\bESL\b/i, /district/i, /front end/i, /\bminutes?\b/i]) assert.doesNotMatch(prompt, word);
   assert.match(prompt, /Assume nothing the records don't give/);
   assert.ok(AGENT_IDS.includes("records"), "the server accepts it");
-  assert.ok(!ROUTED_AGENT_IDS.includes("records"));
-  assert.doesNotMatch(routerPrompt(), /records/);
-  for (const q of ["What records are there?", "Show me the records", "records agent"]) assert.notEqual(parseRoute('{"agent":"records"}', q), "records");
+  // The demo and the Explorer route to the same six agents.
+  assert.deepEqual(ROUTED_AGENT_IDS, AGENT_IDS);
+  assert.match(routerPrompt(), /- records: Questions about the records themselves/);
+  assert.equal(parseRoute('{"agent":"records"}', "What records are there?"), "records");
+  // Without the router, keywords still send questions about the records to it, and store work elsewhere.
+  for (const q of ["What do these records cover?", "What are the store's hours, teams and rules?", "Do the shelf images back up the latest out-of-stocks?"]) assert.equal(parseRoute("", q), "records", q);
+  for (const q of ["What should the grocery team replenish first right now?", "Where do our vendors disagree about a shelf?"]) assert.notEqual(parseRoute("", q), "records", q);
   // Its tools are its own; the demo's store-specific tools aren't among them.
   const names = toolsFor("records").map((t) => t.function.name);
   for (const demoOnly of ["shelf_gaps", "front_end_status", "compare_stores", "vendor_disagreements", "shelf_tag_issues", "stock_forecast", "find_item", "store_summary"]) assert.ok(!names.includes(demoOnly), demoOnly);

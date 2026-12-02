@@ -151,12 +151,14 @@ export interface Ground {
   faultsAt(facing: string, t: number): ShelfFault[];
   /** Units on the shelf at facing f at time t. */
   unitsAt(facing: string, t: number): number;
+  /** Units of each facing's item in the backroom at the overnight fill, before anything was taken from it. */
+  backroomStart: Map<string, number>;
 }
 
 // ---- demand -------------------------------------------------------------------
 
-const OPEN = hours(7);
-const CLOSE = hours(22);
+export const OPEN = hours(7);
+export const CLOSE = hours(22);
 const LAST_ENTRY = hours(21, 50);
 
 /** Relative arrivals by hour of day: a morning bump, lunch, and the after-work peak. */
@@ -203,6 +205,7 @@ export function simulateDay(input: DayConfig): Ground {
     backroom.set(pos.facing, supplyIssue ? 0 : item.casePack * invRng.int(1, 4));
     shelfHistory.set(pos.facing, [[hours(6), start]]);
   }
+  const backroomStart = new Map(backroom);
   const setUnits = (facing: string, n: number) => {
     units.set(facing, n);
     shelfHistory.get(facing)!.push([sched.now, n]);
@@ -582,7 +585,7 @@ export function simulateDay(input: DayConfig): Ground {
     phantomUnits,
   };
 
-  return { config, clock, layout, catalog, open: OPEN, close: CLOSE, end, tracks, shelfHistory, recoveryWork, frontEnd, serviceStarts, transactions: transactions.sort((a, b) => a.end - b.end || a.shopper - b.shopper), stats, faults, faultsAt: (facing, t) => activeFaults(faultsByFacing, facing, t), unitsAt };
+  return { config, clock, layout, catalog, open: OPEN, close: CLOSE, end, tracks, shelfHistory, recoveryWork, frontEnd, serviceStarts, transactions: transactions.sort((a, b) => a.end - b.end || a.shopper - b.shopper), stats, faults, faultsAt: (facing, t) => activeFaults(faultsByFacing, facing, t), unitsAt, backroomStart };
 }
 
 export { routeLength };

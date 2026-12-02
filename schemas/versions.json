@@ -1,6 +1,6 @@
 {
   "description": "Every OISS version, where its schemas are published and whether they are frozen. Readers and validators use this list to pick the schemas for each record by its oissversion. See spec/versioning.md.",
-  "current": "0.2",
+  "current": "0.3",
   "versions": [
     {
       "version": "0.1",
@@ -15,8 +15,16 @@
       "released": "2026-11-26",
       "tag": "v0.2",
       "base": "https://raw.githubusercontent.com/bcyong/oiss/v0.2/schemas/v0.2/",
-      "status": "current",
+      "status": "supported",
       "changelog": "CHANGELOG.md#02"
+    },
+    {
+      "version": "0.3",
+      "released": "2026-12-01",
+      "tag": "v0.3",
+      "base": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/",
+      "status": "current",
+      "changelog": "CHANGELOG.md#03"
     }
   ]
 }

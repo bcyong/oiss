@@ -6,28 +6,28 @@
   "files": {
     "store-layout.json": {
       "records": 1,
-      "bytes": 337504,
-      "sha256": "eb2a422459fa42d7c969d47e4131c2b39399bf77b7bf67181203fa2fc98e5604"
+      "bytes": 337542,
+      "sha256": "cf10e9e6d9f8bb05f76e6dbb704d5643eb7a55ada4b7ce3450094e13e54ffd5d"
     },
     "shelf-observations.jsonl": {
       "records": 7590,
-      "bytes": 7481725,
-      "sha256": "7ffe42ad0c87b6303ab22d740a69cb6aa2199dc5a6178199f0d00a119c3457bd"
+      "bytes": 7687182,
+      "sha256": "897e3a238dc7e9a255e6551bcd0155ca7a835161b3b416ad80b2b14f8b796426"
     },
     "zone-metrics.jsonl": {
       "records": 1054,
-      "bytes": 864246,
-      "sha256": "6dea1dda1ea0f19dbb32b2b6d6ee4e9fad0534f50cc22a7bf00c26c4f0785abe"
+      "bytes": 896920,
+      "sha256": "4d003a8c63bfc10c036626f05651ec48cc2bb1e8c6437b93e6915eb8028bab8d"
     },
     "shopper-paths.jsonl": {
       "records": 2332,
-      "bytes": 6342890,
-      "sha256": "7b1ef91a4007d543aafe3540ffec13c2bbc2734019c12907672e254f064cce38"
+      "bytes": 6417514,
+      "sha256": "d92d3fae3826cf1c42ec3c10a0413be4eb2b62b5aedd6c6bfa8988ea685441a3"
     },
     "evidence.jsonl": {
       "records": 971,
-      "bytes": 936561,
-      "sha256": "099ca0059179f6197f10b889bcb2d0cf62b50bd3860a646c2c048a8033423de9"
+      "bytes": 962450,
+      "sha256": "122dc52551da5f9c44cc5c85be570da5f1a9cebc751e66f3b265f1ae74bcc944"
     },
     "incidents.jsonl": {
       "records": 21,
@@ -36,8 +36,38 @@
     },
     "tasks.jsonl": {
       "records": 778,
-      "bytes": 616661,
-      "sha256": "28513a5188016864e2e6af2772f9e71e5c7e0fbdc1915b21bbf12cd2bce014a4"
+      "bytes": 640779,
+      "sha256": "4626940b673f534eaf90615e91d1a8bbba154d4b34652265aaaa1605e91afe34"
+    },
+    "items.jsonl": {
+      "records": 1010,
+      "bytes": 641219,
+      "sha256": "f63dc8957726f119dfb1c5f260a59d0b77dc078d092165ba1b943ec2ffcd362f"
+    },
+    "prices.jsonl": {
+      "records": 1046,
+      "bytes": 696061,
+      "sha256": "1f714032c6e8057080bfc058d48eb25798cbc1842b96c302372b528024e05132"
+    },
+    "store-profile.json": {
+      "records": 1,
+      "bytes": 3806,
+      "sha256": "e534fb14f064bcf9178ecef5e99b4d89596ebef176c14134fc42799c8e1af567"
+    },
+    "feed-status.jsonl": {
+      "records": 22,
+      "bytes": 23749,
+      "sha256": "57b57eef288797ff9ae01be4001e6fcf3fc0bbcbcb229dc08dc2fb46efaaf661"
+    },
+    "sales-summaries.jsonl": {
+      "records": 4575,
+      "bytes": 2923115,
+      "sha256": "6af82829cdb537705271e86a7d38b3d396f5d57c3b39c657b97b641468c2b9c1"
+    },
+    "inventory.jsonl": {
+      "records": 1738,
+      "bytes": 927313,
+      "sha256": "93a404069fa197333707f126de3ba225fb9ccb82c709a91e18c3db3cfaddc97b"
     },
     "vendor/mock-vendor-a-shelf-scans.ndjson": {
       "bytes": 1258828,

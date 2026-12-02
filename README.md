@@ -4,7 +4,7 @@ OISS is a draft open interchange standard for store-intelligence data. Its goal 
 
 Each source publishes what it saw as OISS records, so any consumer, from a store operations dashboard to an AI agent, reads one record set for the whole store. OISS also includes a blueprint for using that data with agent platforms: a reference app where agents read OISS records and raise store tasks, so the value shows right away.
 
-> **Status:** v0.2 draft, the website part of milestone M3 is in (vendor feeds and adapters, feed toggles and the disagreement view, loss prevention, shelf faults and the live store); M3's server pieces are deferred until the website is complete. Nothing here is stable yet. The goal is a live web demo of a synthetic grocery store running on OISS records, with agents that act on them.
+> **Status:** v0.3 draft, the website part of milestone M3 is in (vendor feeds and adapters, feed toggles and the disagreement view, loss prevention, shelf faults and the live store); M3's server pieces are deferred until the website is complete. Nothing here is stable yet. The goal is a live web demo of a synthetic grocery store running on OISS records, with agents that act on them.
 
 ## Why a retailer would adopt it
 
@@ -38,13 +38,14 @@ Data moves top to bottom, in five layers:
 
 ## Key features
 
-- **Store Operations Assistant.** A reference orchestrator that routes each question to one of five agents, each reading OISS through MCP:
+- **Store Operations Assistant.** A reference orchestrator that routes each question to one of six agents, each reading OISS through MCP, the same in the demo and the Explorer:
   - **Availability agent:** prioritizes replenishment by lost sales, and closes a task only when the next shelf check shows it fixed.
   - **Price and label agent:** fixes wrong shelf prices through the electronic shelf label or a task.
   - **Front-end agent:** opens a lane when a queue grows, and feeds queue trends to labor scheduling.
   - **Loss prevention agent:** ties a front-end exception to an anonymous shopper path, a missing item and the evidence, for a person to review.
   - **Store insights agent:** flags where two vendors disagree about the same shelf, compares the store with the other stores in its district, and measures display lift.
-- **Seven record types.** A small shared core, versioned as v0.2 and listed below, with namespaced extensions and vendor record types for anything else.
+  - **Records agent:** answers questions about the records themselves, such as what they cover, the store's hours, teams and rules, and what each feed covered.
+- **Fourteen record types.** What happened in a store, comments on it, and the reference data that says what the store is and how it runs, versioned as v0.3 and listed below, with namespaced extensions and vendor record types for anything else.
 - **Versions side by side.** Each record says which OISS version it follows, so one store can hold records from vendors that upgrade on different schedules. The demo store does: its loss prevention feed still sends v0.1.
 - **Adapters and validation.** One adapter per vendor export, a schema validator, and a mapping from ShelfObservation to a GS1 EPCIS 2.0 ObjectEvent.
 - **Storage and query.** DuckDB for current state, Parquet for history, and an evidence store that enforces retention.
@@ -52,7 +53,7 @@ Data moves top to bottom, in five layers:
 - **Access control.** Each record's privacy class limits what a reader sees, and guardrails check agent actions before they reach a store system.
 - **Traceability.** Every record carries its source system, model and version, a confidence and links to evidence, so every agent answer can cite where it came from.
 
-Today the spec, schemas, examples, validator, store simulator, the demo replay with its record inspector and task board, the first version of the Store Operations Assistant (five agents with read-only tools, in the demo's **Ask the store** tab), and a browsable spec are built; the rest arrives milestone by milestone, as the table under [What's here](#whats-here) shows.
+Today the spec, schemas, examples, validator, store simulator, the demo replay with its record inspector and task board, the first version of the Store Operations Assistant (six agents with read-only tools, in the **Ask the store** tab of both the demo and the Explorer), and a browsable spec are built; the rest arrives milestone by milestone, as the table under [What's here](#whats-here) shows.
 
 ## Record types
 
@@ -65,13 +66,20 @@ Today the spec, schemas, examples, validator, store simulator, the demo replay w
 | Incident | A loss-prevention exception or safety incident, with a confidence, for a person to review |
 | Evidence | A clip or image reference with time range, camera, retention and access roles |
 | Task | A store task, such as replenish or fix a shelf tag, and its status |
+| Annotation | A comment on records that already exist, such as a second look at a shelf read, which never changes what they say |
+| Item | What a product is: name, brand, size, department and category, by GTIN |
+| Price | A price in effect for one item over a window: regular, promotion, clearance or member |
+| StoreProfile | Opening hours, the teams tasks go to, checkout capacity and the store's operating rules |
+| FeedStatus | What one feed covered over an interval, and any outage |
+| SalesSummary | Units sold and sales value for one item over an interval, aggregate only |
+| Inventory | Units on hand and on order for one item |
 
 ## What's here
 
 | Folder | Contents | Milestone |
 | --- | --- | --- |
 | [`spec`](spec) | The specification text: envelope, store layout model, record types, vocabularies, identifiers, versioning | M0–M1 |
-| [`schemas`](schemas) | JSON Schemas (draft 2020-12) for the envelope and the seven record types, one frozen folder per version, listed in `versions.json` | M0 |
+| [`schemas`](schemas) | JSON Schemas (draft 2020-12) for the envelope and the fourteen record types, one frozen folder per version, listed in `versions.json` | M0 |
 | [`examples`](examples) | One valid and one invalid record per type | M0 |
 | [`validator`](validator) | `oiss-validate`, a Python validator for vendors and integration teams | M0 |
 | [`sim`](sim) | Synthetic grocery store simulator that writes a day of OISS records from a seed | M1 |

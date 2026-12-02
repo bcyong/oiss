@@ -766,6 +766,30 @@ a.link {
 .table-scroll {
   overflow-x: auto;
 }
+/* The changelog in the schema browser: Markdown headings, lists and tables. */
+.spec-doc h2 {
+  margin: 32px 0 8px;
+}
+.spec-doc h3 {
+  margin: 20px 0 6px;
+  font-size: 15px;
+}
+.spec-doc table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 8px 0 12px;
+}
+.spec-doc td,
+.spec-doc th {
+  padding: 6px 12px 6px 0;
+  vertical-align: top;
+  text-align: left;
+}
+.spec-doc li {
+  margin: 4px 0;
+  max-width: 75ch;
+}
 table.fields td,
 table.fields th {
   padding: 6px 12px 6px 0;

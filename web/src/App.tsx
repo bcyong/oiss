@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyTheme, storedTheme, type Theme } from "./theme.ts";
 import type { FaultKind, Injection } from "@oiss/sim";
-import { arrivedCount, clock, clockOf, disagreementsUpTo, secondLookAt, faultSeen, groupDisagreements, LABEL_SOURCE_SUFFIX, ROBOT_SOURCE_SUFFIX, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
+import { priceOf, arrivedCount, clock, clockOf, disagreementsUpTo, secondLookAt, faultSeen, groupDisagreements, isLabel, isRobot, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
 import { assigneeName, checkoutName, duration, TASK_KIND, TASK_OUTCOME, TASK_STATE, observer, elapsed, flagDetail, flagName, humanize, itemNameAt, money, pct, STATUS_LABEL, summarize, timeOf, typeName, zoneName } from "./describe.ts";
 import { FloorPlan, type CheckoutIncidents, type Selection } from "./FloorPlan.tsx";
 import { Inspector } from "./Inspector.tsx";
@@ -9,14 +9,15 @@ import { storyBeats, type Beat } from "./story.ts";
 import { VENDORS } from "./vendors.ts";
 import { CURRENT } from "./versions.ts";
 import { loadGoldenDay, simulateInBrowser } from "./load.ts";
-import type { AnyRecord, OissRecord, ShelfObservationData, ShelfStatus, TaskData, TaskState } from "./oiss.ts";
+import type { AnnotationData, AnyRecord, OissRecord, ShelfObservationData, ShelfStatus, TaskData, TaskState } from "./oiss.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Tour, tourSeen } from "./Tour.tsx";
 import { AssistantPanel, type ChatEntry } from "./AssistantPanel.tsx";
-import { approveTask, type Approval } from "./approve.ts";
+import type { Approval } from "./approve.ts";
 import type { Proposal } from "./assistant/tools.ts";
 import { visionModelName } from "./assistant/secondLookShared.ts";
-import { lookAtShelf, takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
+import { approveProposal, suggestedQuestions, takeLooks } from "./storeActions.ts";
+import { takeSecondLook, withSecondLooks, secondLookDay, type SecondLook } from "./secondLook.ts";
 import type { Looker } from "./assistant/look.ts";
 import { crossCheckOf, crossCheckText } from "./crossCheck.ts";
 
@@ -28,7 +29,7 @@ const SPEEDS = [
   { label: "15 min/s", value: 900 },
 ];
 
-const STREAM_TYPES = ["oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Evidence", "oiss.Incident", "oiss.Task"] as const;
+const STREAM_TYPES = ["oiss.ShelfObservation", "oiss.ZoneMetric", "oiss.ShopperPath", "oiss.Evidence", "oiss.Incident", "oiss.Task", "oiss.Annotation"] as const;
 
 /** An incident marker stays bright for this long after the alert arrives. */
 const RECENT_INCIDENT = 15 * 60;
@@ -77,9 +78,10 @@ function disagreementText(day: IndexedDay, d: Disagreement): string {
 const capital = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 /** What a second look found, and which of the two sources it agrees with. */
-function secondLookText(day: IndexedDay, d: Disagreement, r: OissRecord<ShelfObservationData>): string {
-  const said = r.data.status ? STATUS_LABEL[r.data.status].toLowerCase() : "no status";
-  const agrees = r.data.status === d.robot.data.status ? "the robot" : r.data.status === d.other.data.status ? observer(d.other) : null;
+function secondLookText(day: IndexedDay, d: Disagreement, r: OissRecord<AnnotationData>): string {
+  const saw = r.data.finding?.status;
+  const said = saw ? STATUS_LABEL[saw].toLowerCase() : "no status";
+  const agrees = saw === d.robot.data.status ? "the robot" : saw === d.other.data.status ? observer(d.other) : null;
   const by = visionModelName(r.data.provenance.model?.name).replace(/^NVIDIA /, "");
   return `Second look by ${by} at ${clockOf(day, r.time)}: ${said}${agrees ? `, as ${agrees} says` : ", unlike either"}`;
 }
@@ -89,7 +91,7 @@ function stillDisagrees(day: IndexedDay, d: Disagreement, t: number): boolean {
   const v = day.facings[d.facing]!;
   for (let i = v.obs.length - 1; i >= 0; i--) {
     if (v.times[i]! > t) continue;
-    if (v.obs[i]!.source.endsWith(ROBOT_SOURCE_SUFFIX)) return v.obs[i]!.id === d.robot.id;
+    if (isRobot(v.obs[i]!)) return v.obs[i]!.id === d.robot.id;
   }
   return false;
 }
@@ -425,7 +427,7 @@ export function App({ start }: { start?: AppStart } = {}) {
       lookSeq.current.set(key, seq);
       const look = await takeSecondLook(day, d, t, seq);
       setLooks((ls) => [...ls, look]);
-      setPinned(look.observation.id);
+      setPinned(look.annotation.id);
       setLooking(null);
     } catch (err) {
       setLooking({ key, error: err instanceof Error ? err.message : String(err) });
@@ -437,8 +439,8 @@ export function App({ start }: { start?: AppStart } = {}) {
     // Numbered after every look on this day so far, the agent's own still in flight included.
     const base = Math.max(lookSeq.current.get(key) ?? 0, looks.filter((l) => l.day === key).length);
     lookSeq.current.set(key, base + targets.length);
-    const outcomes = await Promise.all(targets.map((target, i) => lookAtShelf(day, target, at, base + i + 1)));
-    const made = outcomes.flatMap((o) => (o.ok ? [{ day: key, observation: o.observation, ...(o.evidence ? { evidence: o.evidence } : {}) }] : []));
+    const outcomes = await takeLooks(day, targets, at, base + 1);
+    const made = outcomes.flatMap((o) => (o.ok ? [{ day: key, annotation: o.annotation, ...(o.evidence ? { evidence: o.evidence } : {}) }] : []));
     if (made.length) setLooks((ls) => [...ls, ...made]);
     return outcomes;
   };
@@ -595,7 +597,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     setPlaying(false);
     setBusy(true);
     try {
-      const { files, result } = await approveTask(day, t, p, simulateInBrowser);
+      const { files, result } = await approveProposal(day, t, p, simulateInBrowser);
       if (files) setDay(indexDay(files));
       return result;
     } finally {
@@ -609,7 +611,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     if (f.kind === "misplaced_item") return `${(f.gtin && day.items.get(f.gtin)?.name) || "Another item"} left on the ${own} facing`;
     if (f.kind === "price_mismatch") {
       const gtin = day.facings[day.facingById.get(f.facing) ?? 0]!.facing.gtin;
-      return `${own} tagged ${money({ amount: f.tagPrice ?? 0, currency: "USD" })}, price file ${money(day.items.get(gtin)?.price)}`;
+      return `${own} tagged ${money({ amount: f.tagPrice ?? 0, currency: "USD" })}, price file ${money(priceOf(day, gtin, f.start).price)}`;
     }
     return `${own} emptied without a sale`;
   };
@@ -626,7 +628,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     const item = day.items.get(v.facing.gtin);
     following = latest;
     related = v.obs.filter((_, i) => v.times[i]! <= t).reverse();
-    const label = related.find((r) => r.source.endsWith(LABEL_SOURCE_SUFFIX)) as OissRecord<ShelfObservationData> | undefined;
+    const label = related.find(isLabel) as OissRecord<ShelfObservationData> | undefined;
     const disputes = groupDisagreements(disagreementsUpTo(day, t).filter((d) => d.facing === selection.index));
     selectionCard = (
       <>
@@ -716,10 +718,10 @@ export function App({ start }: { start?: AppStart } = {}) {
               ))}
             </>
           )}
-          {item?.promo && (
+          {priceOf(day, v.facing.gtin, t).promo && (
             <>
               <dt>Promotion</dt>
-              <dd>On promotion this week</dd>
+              <dd>On promotion now</dd>
             </>
           )}
         </dl>
@@ -1135,7 +1137,7 @@ export function App({ start }: { start?: AppStart } = {}) {
                     {!pinnedRecord && following && <Inspector key={following.id} day={day} record={following} onInspect={inspect} following t={t} />}
                   </>
                 )}
-                {panel === "assistant" && <AssistantPanel day={day} t={t} onInspect={inspect} entries={chat} setEntries={setChat} onApprove={approve} looker={looker} />}
+                {panel === "assistant" && <AssistantPanel day={day} t={t} onInspect={inspect} entries={chat} setEntries={setChat} onApprove={approve} looker={looker} questions={suggestedQuestions(day)} />}
                 {panel === "story" && (
                   <>
                 <p className="note top">{storyNote(storyBeatsSoFar.length, live)}</p>

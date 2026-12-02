@@ -49,7 +49,7 @@ const ASSORTMENT: Record<Department, { categories: [string, string[]][]; price: 
   promo: { categories: [["Promotion", ["Holiday Cookie Tin", "Cranberry Sauce", "Stuffing Mix", "Pumpkin Pie Filling", "Party Mix", "Hot Cocoa Mix", "Sparkling Cider", "Gravy Mix", "Fried Onions", "Pecan Halves", "Marshmallows", "Pie Crusts"]]], price: [1.99, 8.99], velocity: 12, casePack: 12, shrink: 0.3 },
 };
 
-const BRANDS = ["Demo Market", "Harbor Lane", "Sunny Acres", "Northfield", "Bramble & Co", "Tall Pine", "Copper Kettle", "Blue Mesa"];
+export const BRANDS = ["Demo Market", "Harbor Lane", "Sunny Acres", "Northfield", "Bramble & Co", "Tall Pine", "Copper Kettle", "Blue Mesa"];
 
 /** GS1 mod-10 check digit over the digits given. */
 export function checkDigit(body: string): number {

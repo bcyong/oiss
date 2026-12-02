@@ -24,6 +24,12 @@ function dayFolder(files: DayFiles = golden): LoadedText[] {
     ["evidence.jsonl", r.evidence ?? []],
     ["incidents.jsonl", r.incidents ?? []],
     ["tasks.jsonl", r.tasks ?? []],
+    ["items.jsonl", r.itemRecords ?? []],
+    ["prices.jsonl", r.prices ?? []],
+    ["feed-status.jsonl", r.feedStatuses ?? []],
+    ["sales-summaries.jsonl", r.salesSummaries ?? []],
+    ["inventory.jsonl", r.inventory ?? []],
+    ["store-profile.jsonl", r.storeProfiles ?? []],
   ];
   const texts: LoadedText[] = [{ name: "store-layout.json", text: JSON.stringify(r.storeLayout) }, ...lists.map(([name, rs]) => ({ name, text: jsonl(rs) }))];
   const manifest = { store: files.store, date: files.date, files: Object.fromEntries(texts.map((t) => [t.name, { records: t.name.endsWith(".json") ? 1 : t.text.split("\n").filter(Boolean).length, sha256: sha256(t.text) }])) };
@@ -136,6 +142,12 @@ test("the simulator's day loads from its files just as the sample day does", asy
     { name: "evidence.jsonl", text: jsonl(r.evidence ?? []) },
     { name: "incidents.jsonl", text: jsonl(r.incidents ?? []) },
     { name: "tasks.jsonl", text: jsonl(r.tasks ?? []) },
+    { name: "items.jsonl", text: jsonl(r.itemRecords ?? []) },
+    { name: "prices.jsonl", text: jsonl(r.prices ?? []) },
+    { name: "store-profile.json", text: JSON.stringify(r.storeProfiles![0]) },
+    { name: "feed-status.jsonl", text: jsonl(r.feedStatuses ?? []) },
+    { name: "sales-summaries.jsonl", text: jsonl(r.salesSummaries ?? []) },
+    { name: "inventory.jsonl", text: jsonl(r.inventory ?? []) },
     { name: "item-master.json", text: JSON.stringify(golden.itemMaster) },
   ];
   const read = await readTexts(texts);
@@ -191,4 +203,21 @@ test("each record's problems against its schema and the spec's rules are kept by
   assert.ok(data.issues.get(zm[1]!.id)!.some((p) => p.rule === "schema" && p.path === "data.location"));
   assert.equal(data.issues.has(golden.records.storeLayout.id), false);
   assert.equal(data.files!.records.zoneMetrics.length, 2, "both still load");
+});
+
+test("OISS 0.3 reference records load into their own lists, and Item and Price records stand in for an item master", async () => {
+  const ex = (f: string) => ({ name: f, text: readFileSync(resolve(import.meta.dirname, "../../examples/valid", f), "utf8") });
+  const data = await readTexts(["store-layout.json", "item.json", "price.json", "store-profile.json", "feed-status.json", "sales-summary.json", "inventory.json", "annotation.json"].map(ex));
+  const r = data.files!.records;
+  for (const k of ["itemRecords", "prices", "storeProfiles", "feedStatuses", "salesSummaries", "inventory", "annotations"] as const) assert.equal(r[k]?.length, 1, k);
+  assert.ok(!data.unread.some((u) => u.reason === "unknown-type"), "every 0.3 type is one OISS defines");
+  // The Item names the product and the Price in effect that week is a promotion, so the item is on promotion.
+  const item = data.files!.itemMaster.items[0]!;
+  assert.equal(item.name, "Demo Market Almond Milk");
+  assert.equal(item.department, "dairy");
+  assert.equal(item.promo, true);
+  assert.ok(data.notes.some((n) => /Item record/.test(n)));
+  // The day indexes them like any record, so the records agent can find them.
+  const day = indexDay(data.files!);
+  assert.ok(day.byId.has("profile-0001") && day.byId.has("inv-0001"));
 });
