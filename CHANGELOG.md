@@ -6,7 +6,7 @@ The rules behind the compatibility statements are in [spec/versioning.md](spec/v
 
 ## 0.3
 
-Released December 1, 2026. Schemas: [`schemas/v0.3`](schemas/v0.3), tag `v0.3`. Current.
+Released December 1, 2026. Schemas: [schemas/v0.3](schemas/v0.3), tag `v0.3`. Current.
 
 **Compatibility with 0.2:** additive, a minor change. Every 0.2 record's `data` is also valid under 0.3; only `oissversion` and `dataschema` change. A 0.2 record stays valid as a 0.2 record, and a store may hold both. A reader built for 0.2 skips the seven new record types, as it skips any record type it doesn't know.
 
@@ -40,7 +40,7 @@ Every new type also needs `provenance`, as every record does.
 
 ### New fields
 
-- **`provenance.sourceKind`**, on every record: what kind of source sent it, such as a shelf-scanning robot or a shelf camera. A consumer that compares sources, such as a robot's read against a camera's, tells them apart by this, never by their names.
+- **provenance.sourceKind**, on every record: what kind of source sent it, such as a shelf-scanning robot or a shelf camera. A consumer that compares sources, such as a robot's read against a camera's, tells them apart by this, never by their names.
 
 ### New vocabularies
 
@@ -74,7 +74,7 @@ The closed `recordType` vocabulary gains `oiss.Annotation`, `oiss.Item`, `oiss.P
 
 ## 0.2
 
-Released November 26, 2026. Schemas: [`schemas/v0.2`](schemas/v0.2), tag `v0.2`. Supported.
+Released November 26, 2026. Schemas: [schemas/v0.2](schemas/v0.2), tag `v0.2`. Supported.
 
 **Compatibility with 0.1:** additive, a minor change. Every 0.1 record's `data` is also valid under 0.2; only `oissversion` and `dataschema` change. A 0.1 record stays valid as a 0.1 record, and a store may hold both. Readers that ignore unknown fields can read 0.2 records, apart from extensions and vendor record types, which they skip.
 
@@ -85,15 +85,15 @@ Released November 26, 2026. Schemas: [`schemas/v0.2`](schemas/v0.2), tag `v0.2`.
 
 ### New fields
 
-- **`extensions`**, on any record's `data`: data an organization adds beyond OISS, keyed by its reverse-domain namespace, such as `com.example.shelfscan`. Each entry has `data` in any JSON shape and an optional `schema` address. The `oiss.` namespace is reserved for the spec. See [spec/extensions.md](spec/extensions.md).
+- **extensions**, on any record's `data`: data an organization adds beyond OISS, keyed by its reverse-domain namespace, such as `com.example.shelfscan`. Each entry has `data` in any JSON shape and an optional `schema` address. The `oiss.` namespace is reserved for the spec. See [spec/extensions.md](spec/extensions.md).
 
 ### New record types
 
-- **Vendor record types:** an organization may define a record type in its own namespace, such as `com.example.FloorHazard`, with the shared fields and `provenance` required ([`vendor-record.schema.json`](schemas/v0.2/vendor-record.schema.json)).
+- **Vendor record types:** an organization may define a record type in its own namespace, such as `com.example.FloorHazard`, with the shared fields and `provenance` required ([vendor-record.schema.json](schemas/v0.2/vendor-record.schema.json)).
 
 ### New documents
 
-- **Feed manifests:** [`feed-manifest.schema.json`](schemas/v0.2/feed-manifest.schema.json). Each connected system states which record types it writes and reads, and in which versions, so a retailer can see who must move before a version is retired. Not a record. See [spec/feeds.md](spec/feeds.md).
+- **Feed manifests:** [feed-manifest.schema.json](schemas/v0.2/feed-manifest.schema.json). Each connected system states which record types it writes and reads, and in which versions, so a retailer can see who must move before a version is retired. Not a record. See [spec/feeds.md](spec/feeds.md).
 
 ### Vocabularies
 
@@ -120,7 +120,7 @@ Released November 26, 2026. Schemas: [`schemas/v0.2`](schemas/v0.2), tag `v0.2`.
 
 ## 0.1
 
-Released November 25, 2026. Schemas: [`schemas/v0.1`](schemas/v0.1), tag `v0.1`. Supported.
+Released November 25, 2026. Schemas: [schemas/v0.1](schemas/v0.1), tag `v0.1`. Supported.
 
 The first draft.
 
