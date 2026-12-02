@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CURRENT } from "./versions.ts";
+import { renderMarkdown } from "../site/markdown.ts";
+import changelog from "../../CHANGELOG.md?raw";
 
 // The schemas and examples are bundled from the repo at build time, so this page always matches the
 // schemas the validator checks.
@@ -62,7 +64,28 @@ const RECORD_TYPES = [
   { slug: "annotation", type: "Annotation", about: "a record", privacy: "any, at least that of the records it comments on", what: "A comment on records that already exist, such as a second look at a shelf read or a review of an incident. It never changes the state of what they describe." },
 ] as const;
 
-const PAGES = [{ slug: "envelope", label: "Envelope" }, ...RECORD_TYPES.map((r) => ({ slug: r.slug, label: r.type })), { slug: "shared", label: "Shared definitions" }, { slug: "vocabularies", label: "Vocabularies" }];
+const PAGES = [{ slug: "envelope", label: "Envelope" }, ...RECORD_TYPES.map((r) => ({ slug: r.slug, label: r.type })), { slug: "shared", label: "Shared definitions" }, { slug: "vocabularies", label: "Vocabularies" }, { slug: "changes", label: "Changes by version" }];
+
+/**
+ * The changelog, rendered with the site's Markdown renderer. Its links are relative to the repository, so they
+ * point at GitHub: a file at its blob page, a folder at its tree page.
+ */
+function changesHtml(): string {
+  const repo = "https://github.com/bcyong/oiss";
+  const source = changelog.replace(/\]\((?![a-z]+:|#)([^)#]+)(#[^)]*)?\)/g, (_, path: string, hash = "") => `](${repo}/${/\.[a-z]+$/.test(path) ? "blob" : "tree"}/main/${path.replace(/^\.\//, "")}${hash})`);
+  return renderMarkdown(source).html;
+}
+
+function ChangesPage() {
+  return (
+    <>
+      <p className="eyebrow">Changelog</p>
+      <h1>Changes by version</h1>
+      <p className="lede">Every OISS version, newest first, and everything it changed: record types, fields, vocabularies, rules and schema files, with what producers and readers have to do to upgrade.</p>
+      <div className="spec-doc" dangerouslySetInnerHTML={{ __html: changesHtml() }} />
+    </>
+  );
+}
 
 const DEF_LABEL: Record<string, string> = {
   id: "id",
@@ -393,6 +416,7 @@ export function SpecBrowser({ initialPage }: { initialPage?: string } = {}) {
           {record && <RecordPage key={record.slug} slug={record.slug} />}
           {page === "shared" && <SharedPage />}
           {page === "vocabularies" && <VocabPage />}
+          {page === "changes" && <ChangesPage />}
         </main>
       </div>
     </div>
