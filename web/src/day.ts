@@ -1,8 +1,8 @@
 import { adaptLpAlerts, demo001Config, type MockLpAlert } from "@oiss/adapters/mock-lp-alerts";
 import type { DayFiles } from "./load.ts";
 import { readable } from "./versions.ts";
-import { allRecords, type FeedStatusData, type InventoryData, type SalesSummaryData, type StoreProfileData } from "./oiss.ts";
-import { byItem, itemsOf, profileOf, type ByItem } from "./reference.ts";
+import { allRecords, type FeedStatusData, type InventoryData, type PriceData, type SalesSummaryData, type StoreProfileData } from "./oiss.ts";
+import { byItem, itemsOf, priceAt, profileOf, type ByItem } from "./reference.ts";
 import type { AnnotationData, AnyRecord, EvidenceData, Facing, Fixture, IncidentData, OissRecord, Point, ShelfObservationData, ShelfStatus, ShopperPathData, StoreLayoutData, TaskData, Zone, ZoneMetricData } from "./oiss.ts";
 
 export interface Rect {
@@ -104,7 +104,8 @@ export interface IndexedDay {
   items: Map<string, DayFiles["itemMaster"]["items"][number]>;
   /** How the store runs, from its latest StoreProfile, when the day has one. */
   profile?: StoreProfileData;
-  /** Inventory and SalesSummary records by GTIN, and every FeedStatus, ascending by time. */
+  /** Price, Inventory and SalesSummary records by GTIN, and every FeedStatus, ascending by time. */
+  prices: ByItem<PriceData>;
   inventory: ByItem<InventoryData>;
   sales: ByItem<SalesSummaryData>;
   feedStatuses: OissRecord<FeedStatusData>[];
@@ -371,6 +372,7 @@ export function indexDay(given: DayFiles, off: Set<string> = new Set()): Indexed
     paths,
     items: new Map(itemsOf(files).items.map((i) => [i.gtin, i])),
     profile: profileOf(files)?.data,
+    prices: byItem(records.prices),
     inventory: byItem(records.inventory),
     sales: byItem(records.salesSummaries),
     feedStatuses: [...(records.feedStatuses ?? [])].sort((a, b) => sec(a.time) - sec(b.time)),
@@ -433,6 +435,17 @@ export const isLabel = (r: { source: string; data: unknown }) => sourceKindOf(r)
 
 /** The StoreLayout's zone of a kind, such as front_end or self_checkout, by its kind rather than its id. */
 export const zoneOfKind = (day: IndexedDay, kind: string): string | undefined => day.layout.zones.find((z) => z.kind === kind)?.id;
+
+/**
+ * The register price and whether a promotion is on, for an item at store time t: from the Price records in effect
+ * then, else the item master's.
+ */
+export function priceOf(day: IndexedDay, gtin: string, t: number): { price?: { amount: number; currency: string }; promo: boolean } {
+  const p = priceAt(day.prices, gtin, day.midnightMs + t * 1000);
+  if (p) return { price: p.amount, promo: p.promo };
+  const it = day.items.get(gtin);
+  return { price: it?.price, promo: !!it?.promo };
+}
 
 export const ROBOT_SOURCE_SUFFIX = ":robot-1";
 export const LABEL_SOURCE_SUFFIX = ":esl";

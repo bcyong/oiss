@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyTheme, storedTheme, type Theme } from "./theme.ts";
 import type { FaultKind, Injection } from "@oiss/sim";
-import { arrivedCount, clock, clockOf, disagreementsUpTo, secondLookAt, faultSeen, groupDisagreements, isLabel, isRobot, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
+import { priceOf, arrivedCount, clock, clockOf, disagreementsUpTo, secondLookAt, faultSeen, groupDisagreements, isLabel, isRobot, flagsAt, incidentsUpTo, indexDay, latestObservation, latestRecord, liveSeed, nextDate, recentRecords, robotAt, shoppersAt, statusesAt, storeNow, tasksAt, zoneMetricAt, type Disagreement, type IndexedDay } from "./day.ts";
 import { assigneeName, checkoutName, duration, TASK_KIND, TASK_OUTCOME, TASK_STATE, observer, elapsed, flagDetail, flagName, humanize, itemNameAt, money, pct, STATUS_LABEL, summarize, timeOf, typeName, zoneName } from "./describe.ts";
 import { FloorPlan, type CheckoutIncidents, type Selection } from "./FloorPlan.tsx";
 import { Inspector } from "./Inspector.tsx";
@@ -611,7 +611,7 @@ export function App({ start }: { start?: AppStart } = {}) {
     if (f.kind === "misplaced_item") return `${(f.gtin && day.items.get(f.gtin)?.name) || "Another item"} left on the ${own} facing`;
     if (f.kind === "price_mismatch") {
       const gtin = day.facings[day.facingById.get(f.facing) ?? 0]!.facing.gtin;
-      return `${own} tagged ${money({ amount: f.tagPrice ?? 0, currency: "USD" })}, price file ${money(day.items.get(gtin)?.price)}`;
+      return `${own} tagged ${money({ amount: f.tagPrice ?? 0, currency: "USD" })}, price file ${money(priceOf(day, gtin, f.start).price)}`;
     }
     return `${own} emptied without a sale`;
   };
@@ -718,10 +718,10 @@ export function App({ start }: { start?: AppStart } = {}) {
               ))}
             </>
           )}
-          {item?.promo && (
+          {priceOf(day, v.facing.gtin, t).promo && (
             <>
               <dt>Promotion</dt>
-              <dd>On promotion this week</dd>
+              <dd>On promotion now</dd>
             </>
           )}
         </dl>

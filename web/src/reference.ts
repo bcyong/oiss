@@ -60,6 +60,20 @@ export function teamFor(profile: StoreProfileData | undefined, kind: TaskKind, d
   );
 }
 
+/**
+ * The price the register charges for an item at a moment (epoch milliseconds): a promotion or clearance price in
+ * effect then, else the regular price in effect then. Prices change during a day, as a promotion that runs from
+ * 2 to 5 PM does, so this is read at the time asked, never once for the day. Undefined when no Price record of the
+ * item is in effect.
+ */
+export function priceAt(prices: ByItem<PriceData>, gtin: string, tMs: number): { amount: PriceData["amount"]; priceType: PriceData["priceType"]; promo: boolean; record: string } | undefined {
+  const inEffect = (prices.get(gtin) ?? []).filter((p) => Date.parse(p.data.window.start) <= tMs && tMs <= Date.parse(p.data.window.end));
+  const special = inEffect.filter((p) => p.data.priceType === "promotion" || p.data.priceType === "clearance").at(-1);
+  const chosen = special ?? inEffect.filter((p) => p.data.priceType === "regular").at(-1);
+  if (!chosen) return undefined;
+  return { amount: chosen.data.amount, priceType: chosen.data.priceType, promo: inEffect.some((p) => p.data.priceType === "promotion"), record: chosen.id };
+}
+
 /** One of the store's operating rules, by id, if its StoreProfile gives it. */
 export const ruleOf = (profile: StoreProfileData | undefined, id: string) => profile?.rules?.find((r) => r.id === id);
 

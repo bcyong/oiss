@@ -79,3 +79,30 @@ test("the records agent reads the store, an item and the feeds from reference re
   const none = indexDay({ ...files, records: { ...files.records, storeProfiles: undefined } });
   assert.match((runTool(none, T, "records", "store_reference", { of: "store" }) as Record<string, any>).answer, /no StoreProfile/);
 });
+
+test("a price is the one in effect at the time asked: a 2 to 5 PM promotion shows only from 2 to 5 PM", () => {
+  // One item, on the shelf all day: $3.99 regular, and a $2.99 promotion in effect from 2 to 5 PM.
+  const v = day.facings.find((f) => f.statusObs.length)!;
+  const gtin = v.facing.gtin;
+  const at = (h: number) => `2026-11-17T${String(h).padStart(2, "0")}:00:00${day.offset}`;
+  const price = (id: string, priceType: "regular" | "promotion", amount: number, from: number, to: number) => ({
+    ...structuredClone(files.records.prices![0]!),
+    id,
+    subject: id,
+    data: { provenance: { system: "Price file", synthetic: true }, window: { start: at(from), end: at(to) }, gtin, priceType, amount: { amount, currency: "USD" } },
+  });
+  const others = files.records.prices!.filter((p) => p.data.gtin !== gtin);
+  const timed = indexDay({ ...files, records: { ...files.records, prices: [...others, price("price-reg", "regular", 3.99, 0, 23), price("price-promo", "promotion", 2.99, 14, 17)] } });
+  const register = (h: number) => (runTool(timed, h * 3600, "availability", "find_item", { query: v.facing.id }) as Record<string, any>).facings[0];
+  assert.equal(register(9).priceAtRegister, "$3.99");
+  assert.equal(register(9).promo, undefined);
+  assert.equal(register(15).priceAtRegister, "$2.99");
+  assert.equal(register(15).promo, true);
+  assert.equal(register(18).priceAtRegister, "$3.99");
+  assert.equal(register(18).promo, undefined);
+  // The records agent reads the same prices at the same times.
+  const prices = (h: number) => (runTool(timed, h * 3600, "records", "store_reference", { of: "item", query: gtin }) as Record<string, any>).items[0].prices.map((p: any) => `${p.type} ${p.amount.amount}`);
+  assert.deepEqual(prices(9), ["regular 3.99"]);
+  assert.deepEqual(prices(15), ["regular 3.99", "promotion 2.99"]);
+  assert.deepEqual(prices(18), ["regular 3.99"]);
+});

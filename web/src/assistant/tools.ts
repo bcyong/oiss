@@ -1,5 +1,5 @@
 import { crossCheckOf } from "../crossCheck.ts";
-import { isCamera, isLabel, isRobot, zoneOfKind, disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
+import { isCamera, isLabel, isRobot, priceOf, zoneOfKind, disagreementsUpTo, groupDisagreements, secondLookAt, secondLookReason, incidentsUpTo, lastAtOrBefore, latestObservation, taskAt, tasksAt, zoneMetricAt, clock, secondsOf, type Disagreement, type FacingView, type IndexedDay, type TaskView } from "../day.ts";
 import { assigneeName, checkoutName, INCIDENT_LABEL, INCIDENT_STATUS, money, observer, STATUS_LABEL, TASK_KIND, TASK_OUTCOME, TASK_STATE, zoneName } from "../describe.ts";
 import type { AnyRecord, IncidentData, OissRecord, ShelfObservationData, TaskData, TaskKind } from "../oiss.ts";
 import { effectivePrivacy } from "../versions.ts";
@@ -82,9 +82,11 @@ function outcomeText(d: TaskData): string | undefined {
 /** Why a cancelled task was cancelled, from its resolution, or that the record doesn't say. */
 const cancelReason = (d: TaskData) => outcomeText(d) ?? NO_REASON;
 
-function itemOf(day: IndexedDay, v: FacingView) {
+/** What an item is, and the price the register charges for it and whether it is on promotion at time t. */
+function itemOf(day: IndexedDay, v: FacingView, t: number) {
   const it = day.items.get(v.facing.gtin);
-  return { item: it?.name ?? v.facing.gtin, gtin: v.facing.gtin, department: it?.department, promo: it?.promo || undefined, priceAtRegister: it ? money(it.price) : undefined };
+  const { price, promo } = priceOf(day, v.facing.gtin, t);
+  return { item: it?.name ?? v.facing.gtin, gtin: v.facing.gtin, department: it?.department, promo: promo || undefined, priceAtRegister: price ? money(price) : undefined };
 }
 
 function where(day: IndexedDay, v: FacingView) {
@@ -254,7 +256,7 @@ function shelfGaps(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
     const from = since(v, t) ?? t;
     const gap = notInStockSince(v, t) ?? from;
     // Likely lost sales: a promoted item first, out of stock ahead of low stock, then how busy its zone is, then how long it has been short.
-    const score = (it?.promo ? 1e6 : 0) + (st === "out_of_stock" ? 5e5 : 0) + (traffic.get(v.zone) ?? 0) * 100 + (t - gap) / 60;
+    const score = (priceOf(day, v.facing.gtin, t).promo ? 1e6 : 0) + (st === "out_of_stock" ? 5e5 : 0) + (traffic.get(v.zone) ?? 0) * 100 + (t - gap) / 60;
     rows.push({ v, obs, at: v.statusTimes[i]!, from, gap, score });
   }
   rows.sort((a, b) => b.score - a.score);
@@ -269,7 +271,7 @@ function shelfGaps(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
       cancelledWhy.set(why, (cancelledWhy.get(why) ?? 0) + 1);
     }
     return {
-      ...itemOf(day, v),
+      ...itemOf(day, v, t),
       ...where(day, v),
       status,
       since: clock(from),
@@ -344,7 +346,7 @@ function findItem(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
     query: q,
     total: matches.length,
     facings: matches.slice(0, n).map((v) => ({
-      ...itemOf(day, v),
+      ...itemOf(day, v, t),
       ...where(day, v),
       shelfStatusNow: statusNow(day, v, t),
       shelfTag: tagStatus(day, v, t)?.row ?? "No price problem in the latest reads.",
@@ -405,14 +407,14 @@ function tagStatus(day: IndexedDay, v: FacingView, t: number): { bucket: TagBuck
   } else if (r && OPEN_STATES.has(r.data.state)) status = `Wrong on the shelf. Fix task ${TASK_STATE[r.data.state].toLowerCase()}.`;
   else if (r && at !== undefined) status = `Wrong on the shelf. Fix task cancelled at ${clock(at)}. ${cancelReason(r.data)}`;
   else status = "Wrong on the shelf. No fix task yet.";
-  const register = day.items.get(v.facing.gtin)?.price;
+  const register = priceOf(day, v.facing.gtin, t).price;
   const tag = robotWrong ? robot!.r.data.tagPrice : label?.r.data.tagPrice;
   const robotTag = robot?.r.data.tagPrice?.amount;
   const labelShows = label?.r.data.tagPrice?.amount;
   return {
     bucket,
     row: {
-      ...itemOf(day, v),
+      ...itemOf(day, v, t),
       ...where(day, v),
       status,
       flaggedBy: robotWrong && labelWrong ? "robot and shelf labels" : robotWrong ? "robot" : "shelf labels",
@@ -691,8 +693,9 @@ function vendorDisagreements(day: IndexedDay, t: number, args: ToolArgs): ToolRe
     byKind[DISAGREEMENT_LABEL[d.kind]] = (byKind[DISAGREEMENT_LABEL[d.kind]] ?? 0) + 1;
     const pair = `shelf-scanning robot vs ${sourceKind(d.other)}`;
     byPair[pair] = (byPair[pair] ?? 0) + 1;
-    const item = itemOf(day, v);
-    const register = day.items.get(v.facing.gtin)?.price.amount;
+    const item = itemOf(day, v, t);
+    // The register price when the robot read the tag, which a promotion may have changed since.
+    const register = priceOf(day, v.facing.gtin, secondsOf(day, d.robot.time)).price?.amount;
     const matches = (r: OissRecord<ShelfObservationData>) => r.data.tagPrice?.amount === register;
     return {
       standing,
@@ -955,14 +958,14 @@ export function shelfLookTargets(day: IndexedDay, t: number, args: ToolArgs): { 
 }
 
 /** What each look saw, beside the shelf read it checked. */
-function lookAtShelfTool(day: IndexedDay, _t: number, _args: ToolArgs, ctx: ToolContext): ToolResult {
+function lookAtShelfTool(day: IndexedDay, t: number, _args: ToolArgs, ctx: ToolContext): ToolResult {
   const run = ctx.looks;
   if (!run) return { error: "The page didn't take any looks." };
   const facings = run.outcomes.map((o) => {
     const index = day.facingById.get(o.target.facing);
     const v = index === undefined ? undefined : day.facings[index];
     const read = o.target.record ? (day.byId.get(o.target.record) as OissRecord<ShelfObservationData> | undefined) : undefined;
-    const base = { ...(v ? { ...itemOf(day, v), ...where(day, v) } : { facing: o.target.facing }), shelfReadChecked: read && { record: read.id, at: clock(secondsOf(day, read.time)), status: read.data.status && STATUS_LABEL[read.data.status], reportedBy: observer(read) } };
+    const base = { ...(v ? { ...itemOf(day, v, t), ...where(day, v) } : { facing: o.target.facing }), shelfReadChecked: read && { record: read.id, at: clock(secondsOf(day, read.time)), status: read.data.status && STATUS_LABEL[read.data.status], reportedBy: observer(read) } };
     if (!o.ok) return { ...base, look: "failed", why: o.error };
     const c = crossCheckOf(o.annotation);
     return {
@@ -1029,7 +1032,7 @@ function stockForecast(day: IndexedDay, t: number, args: ToolArgs, run: Forecast
     const task = view && taskLine(day, view, t);
     const open = task && view && OPEN_STATES.has(taskAt(view, t)!.data.state) ? taskRef(task) : undefined;
     return {
-      ...itemOf(day, v),
+      ...itemOf(day, v, t),
       ...where(day, v),
       chanceOutOfStockAtNextPass: pct(p),
       statusNow: status,

@@ -1,4 +1,4 @@
-import { lastAtOrBefore, taskAt, zoneMetricAt, type FacingView, type IndexedDay } from "../day.ts";
+import { priceOf, lastAtOrBefore, taskAt, zoneMetricAt, type FacingView, type IndexedDay } from "../day.ts";
 import { LIMITS, type ContextRow, type FeatureValue, type ForecastInput, type ForecastReply, type Forecaster, type PredictRow } from "./forecastRows.ts";
 
 export { FEATURES, LIMITS, type ContextRow, type FeatureValue, type ForecastInput, type ForecastReply, type Forecaster, type PredictRow } from "./forecastRows.ts";
@@ -94,7 +94,7 @@ function featuresAt(day: IndexedDay, v: FacingView, robot: number[], t: number):
       round(drop),
       round(Math.max(0, Math.min(24, (t - v.statusTimes[i]!) / 3600))),
       item?.department ?? "unknown",
-      item?.promo ? "yes" : "no",
+      priceOf(day, v.facing.gtin, t).promo ? "yes" : "no",
       v.zone,
       zoneMetricAt(day, v.zone, t)?.data.metrics.traffic ?? 0,
       round(t / 3600),
