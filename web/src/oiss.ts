@@ -169,6 +169,8 @@ export interface TaskData {
   due?: string;
   location: { zone?: string; fixture?: string; shelf?: string; facing?: string };
   basedOn?: string[];
+  /** Who approved it before it was raised, and when (OISS 0.3). */
+  approval?: { approvedBy: string; approvedAt: string };
   verification?: { required: boolean; verifiedBy?: string };
   /** How the task ended: why it was cancelled, or what a review found. */
   resolution?: { outcome: TaskOutcome; note?: string; resolvedBy?: string; resolvedAt?: string };

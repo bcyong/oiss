@@ -1,0 +1,39 @@
+{
+  "specversion": "1.0",
+  "id": "task-0003-v2",
+  "source": "urn:oiss:demo-001:task-management",
+  "type": "oiss.Task",
+  "time": "2026-11-25T10:20:00-08:00",
+  "subject": "task-0003",
+  "dataschema": "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/task.schema.json",
+  "datacontenttype": "application/json",
+  "oissversion": "0.3",
+  "oissstore": "demo-001",
+  "oissprivacy": "operational",
+  "data": {
+    "provenance": {
+      "system": "Store task management",
+      "sourceKind": "task_management",
+      "synthetic": true
+    },
+    "location": {
+      "zone": "aisle-07",
+      "facing": "A07-L-S3-F05"
+    },
+    "kind": "replenish",
+    "state": "assigned",
+    "title": "Replenish aisle 7, shelf 3, facing 5",
+    "createdBy": "agent:store-operations-assistant",
+    "assignedTo": "team:grocery",
+    "basedOn": [
+      "so-0001"
+    ],
+    "approval": {
+      "approvedBy": "associate:sm-01",
+      "approvedAt": "2026-11-25T10:12:00-08:00"
+    },
+    "verification": {
+      "required": true
+    }
+  }
+}

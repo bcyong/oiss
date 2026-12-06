@@ -93,6 +93,8 @@ interface Plan {
   basedOn: string[];
   /** Who raised it, when not the task system itself. */
   createdBy?: string;
+  /** Who approved it before it was raised, and when (seconds since midnight). */
+  approval?: { by: string; t: number };
   verify: boolean;
   steps: Step[];
 }
@@ -170,7 +172,7 @@ function shelfPlans(g: Ground, shelfObservations: OissRecord[]): Plan[] {
 
     const asks = [...(requested.get(facing) ?? [])].sort((a, b) => a.t - b.t);
     let at = 0;
-    const raiseAt = (from: number, location: Obs["data"]["location"], by: { basedOn: string[]; createdBy?: string }) => (kind: keyof typeof busyUntil, title: string, done: number | undefined, verifiedBy: (after: number) => { t: number; id: string } | undefined, cancelled?: number) => {
+    const raiseAt = (from: number, location: Obs["data"]["location"], by: { basedOn: string[]; createdBy?: string; approvedBy?: string }) => (kind: keyof typeof busyUntil, title: string, done: number | undefined, verifiedBy: (after: number) => { t: number; id: string } | undefined, cancelled?: number) => {
         const t = from;
         if (t <= busyUntil[kind]) return;
         // A task someone asked for is raised when they ask; the task system raises its own a little after the record.
@@ -196,7 +198,7 @@ function shelfPlans(g: Ground, shelfObservations: OissRecord[]): Plan[] {
         busyUntil[kind] = end;
         const [lo, hi] = WORK_MINUTES[kind];
         const workAt = Math.round(created + ASSIGN_DELAY + 60 * new Rng(g.config.seed).fork(`task-work:${kind}:${facing}:${created}`).uniform(lo, hi));
-        plans.push({ kind, facing, workAt, title, location: facingLocation(location), assignedTo: teamFor(kind, facing), basedOn: by.basedOn, ...(by.createdBy ? { createdBy: by.createdBy } : {}), verify: true, steps });
+        plans.push({ kind, facing, workAt, title, location: facingLocation(location), assignedTo: teamFor(kind, facing), basedOn: by.basedOn, ...(by.createdBy ? { createdBy: by.createdBy } : {}), ...(by.approvedBy ? { approval: { by: by.approvedBy, t } } : {}), verify: true, steps });
       };
     // Requested tasks at or before a record are raised before the task system reads that record, so its own
     // task for the same work waits until the requested one is through.
@@ -204,7 +206,7 @@ function shelfPlans(g: Ground, shelfObservations: OissRecord[]): Plan[] {
       while (at < asks.length && asks[at]!.t <= until) {
         const q = asks[at++]!;
         const seen = list.filter((o) => o.t <= q.t).at(-1) ?? list[0]!;
-        work(q.kind, q.t, q.t, raiseAt(q.t, seen.r.data.location, { basedOn: q.basedOn, createdBy: q.createdBy }));
+        work(q.kind, q.t, q.t, raiseAt(q.t, seen.r.data.location, { basedOn: q.basedOn, createdBy: q.createdBy, ...(q.approvedBy ? { approvedBy: q.approvedBy } : {}) }));
       }
     };
     const next = (after: number, ok: (o: Obs) => boolean) => {
@@ -329,6 +331,8 @@ export function storeTasks(g: Ground, shelfObservations: OissRecord[], zoneMetri
             createdBy: p.createdBy ?? CREATED_BY,
             ...(s.state === "open" ? {} : { assignedTo: p.assignedTo }),
             basedOn: p.basedOn,
+            // Every record of an approved task carries the same approval, so the newest still says who approved it.
+            ...(p.approval ? { approval: { approvedBy: p.approval.by, approvedAt: clock.iso(p.approval.t) } } : {}),
             verification: s.verifiedBy ? { required: p.verify, verifiedBy: s.verifiedBy } : { required: p.verify },
             ...(s.resolution ? { resolution: { ...s.resolution, resolvedBy: p.assignedTo, resolvedAt: clock.iso(s.t) } } : {}),
           },

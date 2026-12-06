@@ -59,7 +59,7 @@ function row(day: IndexedDay, r: AnyRecord): Record<string, unknown> {
     }
     case "oiss.Task": {
       const d = (r as OissRecord<TaskData>).data;
-      return { ...base, subject: r.subject, kind: d.kind, state: d.state, title: d.title, assignedTo: d.assignedTo, basedOn: d.basedOn, outcome: d.resolution?.outcome };
+      return { ...base, subject: r.subject, kind: d.kind, state: d.state, title: d.title, assignedTo: d.assignedTo, approvedBy: d.approval?.approvedBy, basedOn: d.basedOn, outcome: d.resolution?.outcome };
     }
     case "oiss.Incident": {
       const d = (r as OissRecord<IncidentData>).data;

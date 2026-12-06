@@ -1,6 +1,6 @@
 import type { Approval } from "./approve.ts";
 import { decideGenericTask } from "./assistant/recordTools.ts";
-import type { Proposal } from "./assistant/tools.ts";
+import { STORE_MANAGER, type Proposal } from "./assistant/tools.ts";
 import type { IndexedDay } from "./day.ts";
 import type { OissRecord, TaskData } from "./oiss.ts";
 
@@ -13,7 +13,7 @@ import type { OissRecord, TaskData } from "./oiss.ts";
 
 /** Who created a task the Explorer's records agent proposed and a person approved. */
 export const EXPLORER_CREATOR = "agent:oiss-explorer-records";
-const TASK_SCHEMA = "https://raw.githubusercontent.com/bcyong/oiss/v0.2/schemas/v0.2/task.schema.json";
+const TASK_SCHEMA = "https://raw.githubusercontent.com/bcyong/oiss/v0.3/schemas/v0.3/task.schema.json";
 
 /** Store time t, in seconds since the store's midnight, as an ISO time with the store's offset. */
 function isoAt(day: IndexedDay, t: number): string {
@@ -41,17 +41,18 @@ export function approveInExplorer(day: IndexedDay, t: number, p: Proposal): { re
     subject,
     dataschema: TASK_SCHEMA,
     datacontenttype: "application/json",
-    oissversion: "0.2",
+    oissversion: "0.3",
     oissstore: store,
     oissprivacy: "operational",
     data: {
-      provenance: { system: "OISS Explorer (an approved proposal)", synthetic: true },
+      provenance: { system: "OISS Explorer (an approved proposal)", sourceKind: "task_management", synthetic: true },
       location: d.proposal.location!,
       kind: d.proposal.kind,
       state: "open",
       title: d.proposal.title,
       createdBy: EXPLORER_CREATOR,
       basedOn: [d.proposal.basedOn],
+      approval: { approvedBy: STORE_MANAGER, approvedAt: isoAt(day, at) },
     },
   };
   return { record, result: { state: "approved", taskId: record.id, at } };

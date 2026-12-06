@@ -41,6 +41,7 @@ Every new type also needs `provenance`, as every record does.
 ### New fields
 
 - **provenance.sourceKind**, on every record: what kind of source sent it, such as a shelf-scanning robot or a shelf camera. A consumer that compares sources, such as a robot's read against a camera's, tells them apart by this, never by their names.
+- **Task `approval`**: who approved a task before it was raised, and when, such as a store manager approving a task an agent proposed. `approvedBy` is the associate, by the store's id for them, such as `associate:sm-01`, never a person's name; `approvedAt` is when. Both are required within `approval`, which is optional, because a task the task system raises under the store's own rules has no approver. It is not a task state: the task still starts at `open`.
 
 ### New vocabularies
 
@@ -63,12 +64,14 @@ The closed `recordType` vocabulary gains `oiss.Annotation`, `oiss.Item`, `oiss.P
 - A StoreProfile's `subject` MUST equal `oissstore` (`subject-matches-store`).
 - A FeedStatus outage MUST NOT start after it ends (`window-order`).
 - The synthetic GTIN rule now covers the new `gtin` fields too (`synthetic-gtin`).
+- A Task's `approval.approvedAt` MUST NOT be later than the record's `time` (`approval-before-record`), and every later record of the task MUST carry the same `approval`.
 
 ### Schema files
 
 - New: `annotation`, `item`, `price`, `store-profile`, `feed-status`, `sales-summary` and `inventory` `.schema.json`.
 - `envelope.schema.json`: `oissversion` is `0.3`, and each new type has its `data` schema and privacy floor.
 - `defs.schema.json`: `provenance.sourceKind`.
+- `task.schema.json`: `approval`.
 - `vocab.schema.json`: the vocabularies above.
 - `feed-manifest.schema.json`: `oissversion` is `0.3`.
 

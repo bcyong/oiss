@@ -266,6 +266,14 @@ function Details({ day, record, onInspect, t }: { day: IndexedDay; record: AnyRe
           )}
           <dt>Raised by</dt>
           <dd>{assigneeName(d.createdBy)}</dd>
+          {d.approval && (
+            <>
+              <dt>Approved by</dt>
+              <dd>
+                {assigneeName(d.approval.approvedBy)}, {timeOf(day, { ...record, time: d.approval.approvedAt })}
+              </dd>
+            </>
+          )}
           {d.basedOn?.length ? (
             <>
               <dt>Raised on</dt>

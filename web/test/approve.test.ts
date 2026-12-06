@@ -4,7 +4,7 @@ import { runDay } from "@oiss/sim";
 import { approveTask, type Simulate } from "../src/approve.ts";
 import { AGENTS } from "../src/assistant/agents.ts";
 import { ask, dropProposalTalk, PROPOSE_NUDGE } from "../src/assistant/run.ts";
-import { ASSISTANT_CREATOR, decideTask, runTool } from "../src/assistant/tools.ts";
+import { ASSISTANT_CREATOR, decideTask, runTool, STORE_MANAGER } from "../src/assistant/tools.ts";
 import type { StepReply, StepRequest } from "../src/assistant/proxy.ts";
 import { indexDay, tasksAt } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
@@ -55,6 +55,10 @@ test("approving a proposal raises the task now, and it's worked and verified, wi
   const after = indexDay(next);
   const versions = next.records.tasks.filter((r) => r.subject === after.byId.get(result.taskId)!.subject);
   assert.equal(versions[0]!.data.createdBy, ASSISTANT_CREATOR);
+  // Every record of the task says who approved it and when.
+  for (const v of versions) {
+    assert.deepEqual(v.data.approval, { approvedBy: STORE_MANAGER, approvedAt: versions[0]!.time });
+  }
   assert.equal(versions.at(-1)!.data.state, "verified");
   const cutoff = Date.parse(versions[0]!.time);
   const before = (rs: { time: string }[]) => JSON.stringify(rs.filter((r) => Date.parse(r.time) < cutoff));
