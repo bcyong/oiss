@@ -135,8 +135,12 @@ export const TASK_OUTCOME: Record<TaskOutcome, string> = {
 };
 
 /** Who a task is assigned to or raised by, such as "Dairy team" for team:dairy. */
+/** The demo store's manager, who approves the tasks the Store Operations Assistant proposes: the visitor, by the store's id for the associate. */
+export const STORE_MANAGER = "associate:sm-01";
+
 export function assigneeName(id: string | undefined): string {
   if (!id) return "";
+  if (id === STORE_MANAGER) return "Store manager";
   const team = /^team:(.+)$/.exec(id);
   if (team) return `${humanize(team[1]!.replaceAll("-", " "))} team`;
   if (id === "system:task-management") return "Task management";

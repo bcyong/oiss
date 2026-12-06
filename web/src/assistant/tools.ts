@@ -112,6 +112,7 @@ function taskLine(day: IndexedDay, view: TaskView, t: number) {
     outcome: res && TASK_OUTCOME[res.outcome],
     outcomeNote: res?.note,
     resolvedBy: res?.resolvedBy && assigneeName(res.resolvedBy),
+    approvedBy: r.data.approval && assigneeName(r.data.approval.approvedBy),
   };
 }
 
@@ -372,7 +373,7 @@ function storeTasks(day: IndexedDay, t: number, args: ToolArgs): ToolResult {
     total: list.length,
     byState,
     tasks: list.slice(0, n).map(({ view, latest }) => ({ ...taskLine(day, view, t)!, location: taskWhere(day, latest), basedOn: latest.data.basedOn })),
-    note: "Done means an associate marked the task done. Verified means a later record confirmed the fix; confirmedBy names it. outcome is how the task ended: the reason a cancelled task was cancelled, or a review's finding. assignedTo is the team that has the task; an unassigned task gives routedTo, the team the store routes that kind of task to.",
+    note: "Done means an associate marked the task done. Verified means a later record confirmed the fix; confirmedBy names it. outcome is how the task ended: the reason a cancelled task was cancelled, or a review's finding. assignedTo is the team that has the task; an unassigned task gives routedTo, the team the store routes that kind of task to. approvedBy, on a task an agent proposed, is who approved it before it was raised.",
   };
 }
 
@@ -576,6 +577,8 @@ function checkoutIncidents(day: IndexedDay, t: number, args: ToolArgs): ToolResu
 
 /** Who raises a task the Store Operations Assistant proposed and the store manager approved. */
 export const ASSISTANT_CREATOR = "agent:store-operations-assistant";
+/** The store manager who approves proposed tasks on the page (OISS Task approval). */
+export { STORE_MANAGER } from "../describe.ts";
 
 export type ProposalKind = "replenish" | "go_back" | "fix_shelf_tag";
 

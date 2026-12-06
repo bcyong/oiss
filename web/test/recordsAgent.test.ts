@@ -7,7 +7,7 @@ import { AGENT_IDS, AGENTS, agentPrompt, parseRoute, recordsPrompt, recordsQuest
 import { handleAssistant, validate, type StepReply, type StepRequest } from "../src/assistant/proxy.ts";
 import { decideGenericTask, parseClock, runRecordTool, SPEC_TASK_KINDS } from "../src/assistant/recordTools.ts";
 import { ask } from "../src/assistant/run.ts";
-import { runTool, storeCard } from "../src/assistant/tools.ts";
+import { runTool, STORE_MANAGER, storeCard } from "../src/assistant/tools.ts";
 import { indexDay, secondsOf } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import type { OissRecord, StoreLayoutData, TaskData } from "../src/oiss.ts";
@@ -233,8 +233,10 @@ test("approving a generic proposal adds a Task at its place, and the same one is
   assert.equal(task.data.createdBy, EXPLORER_CREATOR);
   assert.deepEqual(task.data.location, { zone: golden.records.storeLayout.data.fixtures.find((f) => f.id === fixture)!.zone, fixture });
   assert.equal(task.data.assignedTo, undefined);
+  assert.equal(task.data.approval?.approvedBy, STORE_MANAGER);
+  assert.equal(task.data.approval?.approvedAt, task.time);
   // Only fields the Task schema defines, its required ones included (shared fields come from the common schema).
-  const schema = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../schemas/v0.2/task.schema.json"), "utf8")) as { properties: Record<string, unknown>; required: string[] };
+  const schema = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../schemas/v0.3/task.schema.json"), "utf8")) as { properties: Record<string, unknown>; required: string[] };
   for (const k of schema.required) assert.ok(k in task.data, `required ${k}`);
   for (const k of Object.keys(task.data)) assert.ok(k in schema.properties || ["window", "location", "confidence", "provenance", "evidence", "extensions"].includes(k), `${k} is a Task field`);
   const after = indexDay({ ...golden, records: { ...golden.records, tasks: [...golden.records.tasks!, task] } });

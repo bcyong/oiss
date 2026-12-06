@@ -100,7 +100,7 @@ function ProposalCard({ p, decision, t, onApprove, onDismiss, onInspect, disable
       {decision?.state === "dismissed" && <p className="note">Dismissed. Nothing was raised.</p>}
       {decision?.state === "approved" && (
         <p className="note ok">
-          Approved at {clock(decision.at)}. {p.team ? "The store's task system raised " : "The Task record "}
+          Approved by you as store manager at {clock(decision.at)}. {p.team ? "The store's task system raised " : "The Task record "}
           {decision.at <= t ? (
             <button type="button" className="link" onClick={() => onInspect(decision.taskId)}>
               {decision.taskId}

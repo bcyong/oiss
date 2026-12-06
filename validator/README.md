@@ -8,6 +8,7 @@ Checks OISS records against the JSON Schemas of each record's own OISS version (
 | `window-order` | `window.start` is not after `window.end` |
 | `synthetic-gtin` | Records marked `synthetic` only use GS1 restricted-circulation numbers (prefixes 20–29) |
 | `subject-matches-location` | A ShelfObservation's subject is its facing, a ZoneMetric's is its zone |
+| `approval-before-record` | A Task's `approval.approvedAt` is not later than the record's `time` |
 | `store-id`, `unique-ids`, `map-references`, `on-floor` | A StoreLayout's ids are unique, every parent it names exists, and shapes sit on the floor plan |
 | `path-order`, `path-window`, `path-id-rotation` | ShopperPath points are in time order, inside the window, and before the path id expires |
 | `unsupported-version` | The record's `oissversion` is one the validator has schemas for |

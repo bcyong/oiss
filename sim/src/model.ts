@@ -46,6 +46,8 @@ export interface RequestedTask {
   basedOn: string[];
   /** Who raised it, such as "agent:store-operations-assistant". */
   createdBy: string;
+  /** The associate who approved it before it was raised, such as the store manager (OISS Task approval). */
+  approvedBy?: string;
 }
 
 /** One piece of work an associate does for a store task, at a set time and facing. */

@@ -302,6 +302,11 @@ def _rule_problems(record: dict) -> Iterator[Problem]:
             if parse_time(outage["start"]) > parse_time(outage["end"]):
                 yield Problem(f"data.outages[{i}]", "start is after end", "window-order")
 
+    elif rtype == "oiss.Task":
+        approval = data.get("approval")
+        if approval and parse_time(approval["approvedAt"]) > parse_time(record["time"]):
+            yield Problem("data.approval.approvedAt", "is later than the record's time; a task is approved before it is raised", "approval-before-record")
+
     elif rtype == "oiss.Annotation":
         about = data.get("about") or []
         if not about or about[0] != record["subject"]:

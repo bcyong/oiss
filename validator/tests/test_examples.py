@@ -23,6 +23,7 @@ EXPECTED = {
     "evidence-no-retention.json": ("schema", "retainUntil"),
     "task-verified-without-proof.json": ("schema", "verifiedBy"),
     "task-unknown-outcome.json": ("schema", "item_returned"),
+    "task-approved-after-record.json": ("approval-before-record", "approvedAt"),
     "extension-face-field.json": ("no-personal-data", "shopperFaceEmbedding"),
     "extension-reserved-namespace.json": ("schema", "oiss.shelfscan"),
     "shelf-observation-unknown-version.json": ("unsupported-version", "0.4"),

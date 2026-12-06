@@ -65,7 +65,7 @@ Today the spec, schemas, examples, validator, store simulator, the demo replay w
 | ShopperPath | An anonymous shopper path on the floor plan; off by default |
 | Incident | A loss-prevention exception or safety incident, with a confidence, for a person to review |
 | Evidence | A clip or image reference with time range, camera, retention and access roles |
-| Task | A store task, such as replenish or fix a shelf tag, and its status |
+| Task | A store task, such as replenish or fix a shelf tag, its status and, for a task a person approved, who approved it |
 | Annotation | A comment on records that already exist, such as a second look at a shelf read, which never changes what they say |
 | Item | What a product is: name, brand, size, department and category, by GTIN |
 | Price | A price in effect for one item over a window: regular, promotion, clearance or member |
