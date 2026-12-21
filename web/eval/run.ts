@@ -17,8 +17,10 @@
  * outright, since a visitor would see that as an error; the log times every step, so a slow model shows before
  * it times out. A 429 (too many requests) from NVIDIA or a deployed site isn't held against a question: the
  * step waits with backoff (15 s, doubling to 2 minutes, up to 8 times) and is asked again (see backoff.ts). About 30 model calls, and a safety check on each question and answer, plus three looks at a shelf by the vision model at each time for the question that asks whether the empty shelves are really empty. Prints a table, adds it to the GitHub job summary when there is one, and exits
- * non-zero when an answer fails a check. Without a key it says so and exits zero, so a fork's pull
- * request isn't marked failed.
+ * non-zero when an answer fails a check. A question NVIDIA never answers because its model answered 5xx (an outage
+ * on NVIDIA's side, such as 503 "content safety screening is temporarily unavailable") isn't counted as failed: it's
+ * reported as not checked, with a warning on the run, and the run fails only if no answer at all could be checked
+ * (see outage.ts). Without a key it says so and exits zero, so a fork's pull request isn't marked failed.
  */
 import { appendFileSync } from "node:fs";
 import { DISTRICT_PEERS, runDay } from "@oiss/sim";
@@ -32,6 +34,7 @@ import { clock, indexDay } from "../src/day.ts";
 import type { DayFiles } from "../src/load.ts";
 import { retryWhenLimited, waitNote } from "./backoff.ts";
 import { checkAnswer, type Finding } from "./checks.ts";
+import { annotate, providerDown } from "./outage.ts";
 import type { Looker } from "../src/assistant/look.ts";
 import { handleSecondLook } from "../src/assistant/secondLookProxy.ts";
 import type { SecondLookInput, SecondLookReply } from "../src/assistant/secondLookShared.ts";
@@ -69,6 +72,8 @@ interface Row {
   agent?: string;
   findings: Finding[];
   error?: string;
+  /** The error was NVIDIA's model being down or out of reach (a 5xx), so the answer wasn't checked at all. */
+  outage?: boolean;
   text?: string;
   /** The safety check's verdicts, so a run shows whether the safety model answered at all. */
   safety?: string;
@@ -186,7 +191,8 @@ for (const t of TIMES) {
         const verdict = (c?: { verdict: string; model?: string }) => (c ? `${c.verdict}${c.model ? ` (${c.model})` : ""}` : "off");
         return { time: clock(t), question, agent: a.agent, findings: checkAnswer(a, toolText, question), text: a.text, safety: `question ${verdict(a.safety.question)}, answer ${verdict(a.safety.answer)}`, proposals: a.proposals.length, turnedDown: a.turnedDown.length };
       } catch (err) {
-        return { time: clock(t), question, findings: [], error: err instanceof Error ? err.message : String(err) };
+        const error = err instanceof Error ? err.message : String(err);
+        return { time: clock(t), question, findings: [], error, ...(providerDown(error) ? { outage: true } : {}) };
       }
     };
     const firstStep = stepTimes.length;
@@ -199,12 +205,15 @@ for (const t of TIMES) {
       console.log(`retry ${row.time}  ${question}`);
       console.log(`        first answer failed: ${miss}`);
       if (row.text) for (const line of row.text.split("\n")) console.log(`        | ${line}`);
-      row = { ...(await attempt()), firstTry: miss };
+      const second = await attempt();
+      // A second try NVIDIA didn't answer leaves the first answer, which did fail its checks, as the result.
+      if (second.outage) console.log(`        second try not answered: ${second.error}`);
+      row = second.outage ? row : { ...second, firstTry: miss };
     }
     const mine = stepTimes.slice(firstStep);
     rows.push({ ...row, seconds: (Date.now() - started) / 1000, slowest: Math.max(0, ...mine.map((s) => s.seconds)) });
     const r = rows.at(-1)!;
-    console.log(`${r.error ? "ERROR" : r.findings.length ? "FAIL " : "pass "} ${r.time}  ${question}${r.firstTry && !r.findings.length ? " (on the second try)" : ""}`);
+    console.log(`${r.outage ? "DOWN " : r.error ? "ERROR" : r.findings.length ? "FAIL " : "pass "} ${r.time}  ${question}${r.firstTry && !r.error && !r.findings.length ? " (on the second try)" : ""}`);
     if (r.safety) console.log(`        safety: ${r.safety}; ${r.proposals} task(s) proposed, ${r.turnedDown ?? 0} turned down by the store's rules`);
     if (forecastNote) console.log(`        forecast: ${forecastNote}`);
     console.log(`        ${r.seconds!.toFixed(1)} s in all: ${mine.map((s) => `${s.step} ${s.seconds.toFixed(1)} s${s.firstWords !== undefined ? ` (words from ${s.firstWords.toFixed(1)} s)` : ""}${s.error ? " (error)" : s.step !== "route" && s.model === FALLBACK_MODEL && answerModel !== FALLBACK_MODEL ? " (fast model)" : ""}`).join(", ")}`);
@@ -215,7 +224,13 @@ for (const t of TIMES) {
   }
 }
 
-const failed = rows.filter((r) => r.error || r.findings.length);
+// An answer that failed a check, or an error that's about the setup, fails the run. A question NVIDIA never
+// answered because its model was down isn't held against the assistant: it's reported as not checked.
+const failed = rows.filter((r) => (r.error && !r.outage) || r.findings.length);
+const down = rows.filter((r) => r.outage);
+const checked = rows.length - down.length;
+const passed = checked - failed.length;
+const downNote = down.length ? `${down.length} of ${rows.length} questions weren't checked because NVIDIA's models were down (${[...new Set(down.map((r) => r.error))].join(" ")})` : "";
 const agentSteps = stepTimes.filter((s) => s.step !== "route");
 const slowest = [...stepTimes].sort((a, b) => b.seconds - a.seconds)[0];
 const handedOver = agentSteps.filter((s) => s.model === FALLBACK_MODEL && answerModel !== FALLBACK_MODEL).length;
@@ -228,17 +243,24 @@ const timing = `Model steps: ${stepTimes.length}; answering steps took ${pct(50)
 const retried = rows.filter((r) => r.firstTry && !r.error && !r.findings.length);
 const cell = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", "<br>");
 const summary = [
-  `## Assistant answer check${atHours.length < HOURS.length ? ` at ${TIMES.map((t) => clock(t)).join(", ")}` : ""}: ${rows.length - failed.length} of ${rows.length} passed${retried.length ? `, ${retried.length} after a second try` : ""}`,
+  `## Assistant answer check${atHours.length < HOURS.length ? ` at ${TIMES.map((t) => clock(t)).join(", ")}` : ""}: ${passed} of ${checked} passed${retried.length ? `, ${retried.length} after a second try` : ""}${down.length ? `, ${down.length} not checked (NVIDIA down)` : ""}`,
   "",
+  ...(downNote ? [`**${downNote}.** That's NVIDIA's side, not the assistant's answers.`, ""] : []),
   timing,
   "",
   "| Time | Question | Agent | Safety | Proposed | Seconds (slowest step) | Result |",
   "| --- | --- | --- | --- | --- | --- | --- |",
-  ...rows.map((r) => `| ${r.time} | ${cell(r.question)} | ${r.agent ?? ""} | ${r.safety ?? ""} | ${r.proposals ?? ""} | ${r.seconds?.toFixed(1) ?? ""} (${r.slowest?.toFixed(1) ?? ""}) | ${r.error ? `Error: ${cell(r.error)}` : r.findings.length ? cell(r.findings.map((f) => `${f.check}: ${f.detail}`).join("\n")) : r.firstTry ? `Pass on the second try (first: ${cell(r.firstTry)})` : "Pass"} |`),
+  ...rows.map((r) => `| ${r.time} | ${cell(r.question)} | ${r.agent ?? ""} | ${r.safety ?? ""} | ${r.proposals ?? ""} | ${r.seconds?.toFixed(1) ?? ""} (${r.slowest?.toFixed(1) ?? ""}) | ${r.outage ? `Not checked, NVIDIA down: ${cell(r.error!)}` : r.error ? `Error: ${cell(r.error)}` : r.findings.length ? cell(r.findings.map((f) => `${f.check}: ${f.detail}`).join("\n")) : r.firstTry ? `Pass on the second try (first: ${cell(r.firstTry)})` : "Pass"} |`),
   "",
   ...failed.filter((r) => r.text).flatMap((r) => [`<details><summary>${r.time}: ${cell(r.question)}</summary>`, "", r.text!, "", "</details>", ""]),
 ].join("\n");
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
 console.log(`\n${timing}`);
-console.log(`${rows.length - failed.length} of ${rows.length} answers passed${retried.length ? `, ${retried.length} of them on a second try` : ""}.`);
-process.exit(failed.length ? 1 : 0);
+console.log(`${passed} of ${checked} checked answers passed${retried.length ? `, ${retried.length} of them on a second try` : ""}.`);
+if (downNote) console.log(`${downNote}.`);
+// Wrong answers fail the run. An outage alone gets its own annotation: a warning when some answers were still
+// checked, and a failure when NVIDIA answered none of them, so a run that checked nothing never shows as passed.
+if (down.length && !checked) console.log(annotate("error", "NVIDIA was down", `No answers were checked: ${downNote}.`));
+else if (down.length) console.log(annotate("warning", "NVIDIA was down for some questions", `${downNote}.`));
+if (failed.length) console.log(annotate("error", "Wrong answers", `${failed.length} of ${checked} checked answers failed.`));
+process.exit(failed.length || !checked ? 1 : 0);

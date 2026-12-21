@@ -6,6 +6,10 @@ name: Assistant answer check
 # question and answer. It reports; it doesn't block a merge unless the repository's
 # branch protection is set to require it.
 #
+# A question or frame NVIDIA never answers because its model answered 5xx (an outage on NVIDIA's side) is
+# reported as not checked, with a warning on the run, rather than as a wrong answer. A job fails on an outage
+# only when it could check nothing at all, and then its annotation says NVIDIA was down.
+#
 # Each time of day is its own job (answers (9 AM), answers (1 PM), answers (6 PM)), about a third of the calls
 # each, run one after another so they don't compete for NVIDIA's rate limit. When one fails on a 429, "Re-run
 # failed jobs" asks just those questions again instead of the whole set.
