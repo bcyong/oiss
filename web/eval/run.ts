@@ -205,12 +205,15 @@ for (const t of TIMES) {
       console.log(`retry ${row.time}  ${question}`);
       console.log(`        first answer failed: ${miss}`);
       if (row.text) for (const line of row.text.split("\n")) console.log(`        | ${line}`);
-      row = { ...(await attempt()), firstTry: miss };
+      const second = await attempt();
+      // A second try NVIDIA didn't answer leaves the first answer, which did fail its checks, as the result.
+      if (second.outage) console.log(`        second try not answered: ${second.error}`);
+      row = second.outage ? row : { ...second, firstTry: miss };
     }
     const mine = stepTimes.slice(firstStep);
     rows.push({ ...row, seconds: (Date.now() - started) / 1000, slowest: Math.max(0, ...mine.map((s) => s.seconds)) });
     const r = rows.at(-1)!;
-    console.log(`${r.outage ? "DOWN " : r.error ? "ERROR" : r.findings.length ? "FAIL " : "pass "} ${r.time}  ${question}${r.firstTry && !r.findings.length ? " (on the second try)" : ""}`);
+    console.log(`${r.outage ? "DOWN " : r.error ? "ERROR" : r.findings.length ? "FAIL " : "pass "} ${r.time}  ${question}${r.firstTry && !r.error && !r.findings.length ? " (on the second try)" : ""}`);
     if (r.safety) console.log(`        safety: ${r.safety}; ${r.proposals} task(s) proposed, ${r.turnedDown ?? 0} turned down by the store's rules`);
     if (forecastNote) console.log(`        forecast: ${forecastNote}`);
     console.log(`        ${r.seconds!.toFixed(1)} s in all: ${mine.map((s) => `${s.step} ${s.seconds.toFixed(1)} s${s.firstWords !== undefined ? ` (words from ${s.firstWords.toFixed(1)} s)` : ""}${s.error ? " (error)" : s.step !== "route" && s.model === FALLBACK_MODEL && answerModel !== FALLBACK_MODEL ? " (fast model)" : ""}`).join(", ")}`);
