@@ -273,6 +273,9 @@ export async function handleAssistant(request: Request, env: ProxyEnv): Promise<
 
   /** What NVIDIA's error status means for the page. Its own error text can echo the request, so it stays here. */
   const upstreamError = (res: Response): { status: number; code: string; error: string } => {
+    // The status, and the start of NVIDIA's error, go to the function's own log (and the eval's), never to the page,
+    // so an outage on NVIDIA's side shows as one.
+    void res.clone().text().then((t) => console.warn(`Model answered ${res.status}: ${t.slice(0, 200)}`), () => console.warn(`Model answered ${res.status}.`));
     if (gone(res)) return { status: 502, code: "model_unavailable", error: "The model provider no longer serves this site's model." };
     const code = res.status === 429 ? "rate_limited" : res.status === 401 || res.status === 403 ? "not_configured" : "upstream";
     return { status: res.status === 429 ? 429 : 502, code, error: code === "not_configured" ? "The model provider turned the site's API key down." : `The model provider answered ${res.status}.` };

@@ -23,6 +23,7 @@ import type { DayFiles } from "../src/load.ts";
 import { closeUpRects, frameRects, frameStatus, frameTruth } from "../src/shelfFrame.ts";
 import { framePng, pngDataUrl } from "./png.ts";
 import { retryWhenLimited, waitNote } from "./backoff.ts";
+import { annotate, providerDown } from "./outage.ts";
 
 const key = process.env.NVIDIA_API_KEY;
 const cosmosUrl = process.env.COSMOS_URL;
@@ -50,6 +51,8 @@ let right = 0;
 let answered = 0;
 let missed = 0;
 let flagged = 0;
+// Frames NVIDIA never looked at because its vision model answered 5xx. They aren't counted as wrong.
+const down: string[] = [];
 for (const g of groups) {
   const v = day.facings[g.latest.facing]!;
   const t = g.latest.t;
@@ -73,10 +76,21 @@ for (const g of groups) {
     if (body.status !== actual && check === "conflicts") flagged++;
     if (body.status !== actual) missed++;
     rows.push(`| ${clock(t)} | ${item.name} | ${slot.units} of ${slot.capacity} | ${actual} | ${body.status} ${body.status === actual ? "✓" : "✗"} | ${check} | ${body.reason} | ${body.model} | ${seconds}s |`);
+  } else if (providerDown(body.error)) {
+    down.push(body.error);
+    rows.push(`| ${clock(t)} | ${item.name} | ${slot.units} of ${slot.capacity} | ${actual} | not checked, NVIDIA down | | ${body.error} | | ${seconds}s |`);
   } else rows.push(`| ${clock(t)} | ${item.name} | ${slot.units} of ${slot.capacity} | ${actual} | ${res.status} ${body.code} | | ${body.error} | | ${seconds}s |`);
 }
 
-const table = [`Second look: ${right} of ${groups.length} right, ${answered} answered. The cross-check flagged ${flagged} of ${missed} wrong answers.`, "", "| Time | Item | Units on the shelf | Really | Verdict | Cross-check | Reason | Model | Took |", "|---|---|---|---|---|---|---|---|---|", ...rows].join("\n");
+const checked = groups.length - down.length;
+const downNote = down.length ? `${down.length} of ${groups.length} frames weren't checked because NVIDIA's vision model was down (${[...new Set(down)].join(" ")})` : "";
+const table = [`Second look: ${right} of ${checked} checked right, ${answered} answered. The cross-check flagged ${flagged} of ${missed} wrong answers.${downNote ? ` ${downNote}.` : ""}`, "", "| Time | Item | Units on the shelf | Really | Verdict | Cross-check | Reason | Model | Took |", "|---|---|---|---|---|---|---|---|---|", ...rows].join("\n");
 console.log(table);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Second look\n\n${table}\n`);
-if (answered === 0 || right < Math.min(7, groups.length)) process.exit(1);
+// 7 of the 10 frames have to be right, or the same share of those NVIDIA could look at. An outage alone gets its
+// own annotation, and fails the run only when no frame could be checked, so a run that checked nothing never passes.
+const tooFewRight = checked > 0 && (answered === 0 || right < Math.ceil(0.7 * checked));
+if (down.length && !checked) console.log(annotate("error", "NVIDIA was down", `No frames were checked: ${downNote}.`));
+else if (down.length) console.log(annotate("warning", "NVIDIA was down for some frames", `${downNote}.`));
+if (tooFewRight) console.log(annotate("error", "Wrong verdicts", `${right} of ${checked} checked frames were right.`));
+if (tooFewRight || !checked) process.exit(1);
